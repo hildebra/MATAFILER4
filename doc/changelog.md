@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-29 — MATAF4 4.2.1: `installer.sh --clean`
+
+- **Problem:** environments updated in place over many installer runs keep what later definitions dropped, plus `*.mamba_trash` files. micromamba's package cache keeps every package version ever downloaded. Environments of earlier installers stayed unless removed by hand: MG-TK's `MGTK*`, MATAFILER3's `MFF`, and `MF4binners`, `MF4motus` and `MF4_R`, merged in 4.2.0. `--remove-legacy-envs` did not know `MFF`, `MGTKmetaMDBG` or `MF4whokar`/`MF4metaMDBG`.
+- **New option `--clean`:**
+  - Removes the obsolete environments, as `--remove-legacy-envs` does.
+  - Removes every environment the current definitions name (`name:` of `helpers/install/*.yml`) and creates them again.
+  - When all are built, runs `micromamba clean --all --trash`: unused packages, tarballs, index cache and lock files from the package cache, and `*.mamba_trash` files from environments.
+  - Databases, `config.txt` and `~/.bashrc` are kept. Leftover installer logs (`.install_*.log`) are removed.
+- **Obsolete environments:**
+  - Known names: `MGTK`, `MGTK_R`, `MGTKbinners`, `MGTKcheckm2`, `MGTKgtdbtk`, `MGTKmetaMDBG`, `MGTKphylo`, `MGTKsemibin`, `MGTKwhokar`, `MFF`, `MF4binners`, `MF4motus`, `MF4_R`, `MF4whokar`, `MF4metaMDBG`.
+  - Old MG-TK installers also used generic names (`checkm2`, `motus`, `Rbase`, `comeBin`, `metaMDBG`). These are reported with a removal command, never removed.
+  - Without `--clean` or `--remove-legacy-envs`, obsolete environments are still only reported.
+- **Installer:** environments are listed once per check instead of once per name.
+- Docs: `docs/install.md` has new sections on clean installation and obsolete environments, and recommends `--clean` for the first update from 4.1 or earlier. It also notes that rebuilt environments are missing while they are built, so the installer should run when no jobs are queued.
+- Tests: `t/installer_environments.t` (stand-in `t/stubs/micromamba`) covers:
+  - Obsolete environments are reported, or removed. Generic, unrelated and current environments are kept.
+  - `--clean` removes exactly the defined environments and runs `micromamba clean --all --trash --yes`.
+  - Every step stops when micromamba cannot list environments.
+  - No current environment is on an obsolete list.
+  - Checked in WSL: `micromamba env remove` deletes the whole prefix (pip-installed and stray files), also while the environment is active in another shell; the `clean` flags were run on an empty root.
+
 ## 2026-11-29 — MATAF4 4.2.0: fewer, leaner and updated micromamba environments
 
 - **Problem:** the environments in `helpers/install/` had collected packages nothing calls, pins that forced old builds, and environments for single tools.

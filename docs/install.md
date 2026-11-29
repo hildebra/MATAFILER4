@@ -44,13 +44,43 @@ bash helpers/install/installer.sh
 
 The first installation can take a long time because several environments and databases are created or downloaded.
 
-Obsolete environments are reported but left untouched by default: the legacy `MGTK*`
-environments, and `MF4binners`, `MF4motus` and `MF4_R`, whose tools are now in `MF4`
-and `MF4checkm2`. Remove them explicitly only after reviewing their contents:
+### Clean installation
+
+To start from fresh environments, for example when updating an older installation:
+
+```bash
+bash helpers/install/installer.sh --clean
+```
+
+`--clean`:
+
+1. Removes the obsolete environments of earlier installers (as `--remove-legacy-envs`, below).
+2. Removes all MATAFILER4 environments (the `name:` of each `helpers/install/*.yml`) and creates them again.
+3. When all environments are built, runs `micromamba clean --all --trash`. This removes, from micromamba's package cache, the packages no environment uses (also those of the removed environments), the downloaded tarballs and the index cache. It also removes the `*.mamba_trash` files that updates leave inside environments.
+
+Databases (`DBDir`), `config.txt` and `~/.bashrc` are not touched; add `--refresh-databases` to download the databases again.
+
+- **Other projects:** the package cache is shared with your other micromamba environments. Their packages stay, but a later installation of a package that was removed from the cache downloads it again.
+- **Your own additions:** packages you added to a MATAFILER4 environment by hand are not kept.
+- **No environments until it finishes:** the MATAFILER4 environments are missing until the installer has created them again. Run `--clean` when no MATAFILER4 jobs are queued or running.
+
+### Obsolete environments
+
+Without `--clean`, obsolete environments are reported but left untouched:
+
+- the `MGTK*` environments of MG-TK, and `MFF` of MATAFILER3;
+- `MF4binners`, `MF4motus` and `MF4_R`, whose tools are in `MF4` and `MF4checkm2` since MATAFILER4 4.2.0.
+
+To remove only these, without rebuilding the MATAFILER4 environments:
 
 ```bash
 bash helpers/install/installer.sh --remove-legacy-envs
 ```
+
+Old MG-TK installers also used the generic names `checkm2`, `motus`, `Rbase`, `comeBin`
+and `metaMDBG`. The installer reports such environments but never removes them, as they may
+belong to something else. Remove them yourself if MG-TK created them, e.g.
+`micromamba env remove -n Rbase`.
 
 To force a fresh CheckM2 and MetaPhlAn database download:
 
@@ -89,8 +119,9 @@ export MF4DIR=/path/to/MATAFILER4/
 export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 ```
 
-4. Reports obsolete environments (legacy `MGTK*`, `MF4binners`, `MF4motus`,
-   `MF4_R`). They are removed only when `--remove-legacy-envs` is supplied.
+4. Reports obsolete environments (see [Obsolete environments](#obsolete-environments)).
+   They are removed only with `--clean` or `--remove-legacy-envs`. With `--clean`, it also
+   removes the MATAFILER4 environments, so that step 5 creates them all from scratch.
 5. Creates or updates the MATAFILER4 conda environments:
 
 | Environment | Main purpose |
@@ -109,6 +140,8 @@ installer removes the environment and creates it again, because an in-place upda
 removes packages a definition dropped. Packages you added to an environment by hand are not kept; environments built by
 an installer before 4.2.0 have no checksum and are rebuilt once. The optional `MF4genomeface`
 is always updated in place, so an unreachable external channel never leaves you without it.
+As with `--clean`, a rebuilt environment is missing while it is being built: run the
+installer when no MATAFILER4 jobs are queued or running.
 
 After updating `MF4` from `helpers/install/MF4.yml`, the installer verifies
 `wget`, `pigz`, `prefetch`, `fasterq-dump`, `vdb-validate`, `bgzip` (from
@@ -233,6 +266,12 @@ bash helpers/install/installer.sh
 
 This is expected usage. Packages already in the micromamba package cache are not downloaded again, so rebuilding an environment is faster than the first installation.
 
+When updating from MATAFILER4 4.1 or earlier, run the installer once with `--clean` instead (see [Clean installation](#clean-installation)). It removes `MF4binners`, `MF4motus`, `MF4_R` and any MG-TK environments, rebuilds the remaining environments, and clears the package cache of what they no longer use:
+
+```bash
+bash helpers/install/installer.sh --clean
+```
+
 ## Running the unit tests
 
 The Perl unit tests in `t/` check the pipeline code without submitting jobs or needing databases. Run them after installing or updating MATAFILER4, and before changing pipeline code:
@@ -266,7 +305,7 @@ Then rerun the installer.
 
 ### Conda dependency conflicts
 
-The installer already uses flexible channel priority for micromamba environment creation. If conflicts persist, update micromamba and rerun the installer. On managed HPC systems, it may be preferable to ask local support to inspect the failing environment YAML file in `helpers/install/`.
+The installer already uses flexible channel priority for micromamba environment creation. If conflicts persist, update micromamba and rerun the installer. If an environment was updated in place many times, `bash helpers/install/installer.sh --clean` rebuilds all of them from scratch. On managed HPC systems, it may be preferable to ask local support to inspect the failing environment YAML file in `helpers/install/`.
 
 ### CheckM2, MetaPhlAn, or mOTUs database download fails
 

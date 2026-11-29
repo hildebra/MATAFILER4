@@ -5,6 +5,7 @@ set -Eeuo pipefail
 ulimit -c 0 || true
 
 REMOVE_LEGACY_ENVS=0
+CLEAN_INSTALL=0
 REFRESH_DATABASES=0
 INSTALL_MARKER=""
 
@@ -13,8 +14,14 @@ usage() {
 Usage: installer.sh [options]
 
 Options:
-  --remove-legacy-envs  Remove obsolete micromamba environments: MGTK*, and MF4binners, MF4motus
-                        and MF4_R, whose tools are now in MF4 and MF4checkm2.
+  --clean               Clean installation: remove the obsolete environments (as
+                        --remove-legacy-envs), remove all MATAFILER4 environments and create
+                        them again, then run micromamba clean: unused packages and tarballs in
+                        the package cache, and *.mamba_trash files in environments. Databases
+                        are kept.
+  --remove-legacy-envs  Remove obsolete environments of earlier installers: MG-TK's MGTK*,
+                        MATAFILER3's MFF, and MF4binners, MF4motus and MF4_R (merged into MF4
+                        and MF4checkm2 in MATAFILER4 4.2.0).
   --refresh-databases   Redownload the CheckM2, MetaPhlAn, and mOTUs databases.
   -h, --help            Show this help message.
 EOF
@@ -70,6 +77,7 @@ ensure_writable_directory() {
 while (($#)); do
 	case "$1" in
 		--remove-legacy-envs) REMOVE_LEGACY_ENVS=1 ;;
+		--clean) CLEAN_INSTALL=1; REMOVE_LEGACY_ENVS=1 ;;
 		--refresh-databases) REFRESH_DATABASES=1 ;;
 		-h|--help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
@@ -118,10 +126,17 @@ report_error() {
 trap cleanup EXIT
 trap 'report_error "$LINENO"' ERR
 
+env_list() {
+	"$MAMBA_E" env list
+}
+
+# env_exists NAME [LISTING]: LISTING is env_list output, to check several names against one listing
 env_exists() {
 	local target=$1
-	local environment_list
-	environment_list="$("$MAMBA_E" env list)" || die "Unable to list micromamba environments."
+	local environment_list=${2-}
+	if [[ -z "$environment_list" ]]; then
+		environment_list="$(env_list)" || die "Unable to list micromamba environments."
+	fi
 	awk -v target="$target" 'NR > 1 && $1 == target { found=1 } END { exit !found }' <<<"$environment_list"
 }
 
@@ -202,6 +217,69 @@ verify_environment_tools() {
 # version a definition pins for a package ("- [channel::]name=1.2.3" or "name ==1.2.3"), empty if unpinned
 yml_pin() {
 	sed -n "s/^[[:space:]]*-[[:space:]]*\([A-Za-z-]*::\)\{0,1\}$2[[:space:]]*==\{0,1\}[[:space:]]*\([0-9][^[:space:]#,]*\).*/\2/p" "$1" | head -n 1
+}
+
+# Environments that earlier installers created and nothing uses any more: MG-TK's MGTK*, MATAFILER3's MFF,
+# and MF4binners, MF4motus and MF4_R (merged into MF4 and MF4checkm2 in 4.2.0). MF4whokar and
+# MF4metaMDBG were only named in old config entries.
+LEGACY_ENVS=(MGTK MGTK_R MGTKbinners MGTKcheckm2 MGTKgtdbtk MGTKmetaMDBG MGTKphylo MGTKsemibin MGTKwhokar
+	MFF MF4binners MF4motus MF4_R MF4whokar MF4metaMDBG)
+# Names old MG-TK installers used that are too generic to remove unasked: only reported.
+POSSIBLE_LEGACY_ENVS=(checkm2 motus Rbase comeBin metaMDBG)
+
+# the environments the current definitions create (name: of each helpers/install/*.yml)
+defined_environments() {
+	sed -n 's/^name:[[:space:]]*\([A-Za-z0-9_.-]*\).*/\1/p' "$INSTdir"/*.yml
+}
+
+remove_environment() {
+	local name=$1
+	local kind=$2
+	echo "Removing $kind environment $name"
+	"$MAMBA_E" env remove -y -n "$name" >/dev/null || die "Could not remove environment $name."
+	if [[ "${CONDA_DEFAULT_ENV:-}" == "$name" ]]; then
+		echo "NOTE: $name was active in this shell; deactivate and activate it again once the installer is done."
+	fi
+}
+
+handle_legacy_environments() {
+	local name listing
+	listing="$(env_list)" || die "Unable to list micromamba environments."
+	for name in "${LEGACY_ENVS[@]}"; do
+		if ! env_exists "$name" "$listing"; then
+			continue
+		fi
+		if ((REMOVE_LEGACY_ENVS)); then
+			remove_environment "$name" obsolete
+		else
+			echo "Obsolete environment $name was left untouched; use --clean or --remove-legacy-envs to remove it."
+		fi
+	done
+	for name in "${POSSIBLE_LEGACY_ENVS[@]}"; do
+		if env_exists "$name" "$listing"; then
+			echo "Environment $name may be left over from MG-TK; it is kept because its name is generic." \
+				"If MG-TK created it, remove it with: micromamba env remove -n $name"
+		fi
+	done
+}
+
+# --clean: remove the environments of the current definitions, so they are created from scratch
+remove_defined_environments() {
+	local name listing
+	listing="$(env_list)" || die "Unable to list micromamba environments."
+	while read -r name; do
+		if [[ -n "$name" ]] && env_exists "$name" "$listing"; then
+			remove_environment "$name" MATAFILER4
+		fi
+	done < <(defined_environments)
+}
+
+# --clean, after all environments are built: unused packages (also those of removed environments),
+# tarballs, index cache, lock files, and *.mamba_trash files that updates left in environments
+clean_package_cache() {
+	echo "Removing unused packages and tarballs from micromamba's package cache, and *.mamba_trash files"
+	"$MAMBA_E" clean --all --trash --yes >/dev/null \
+		|| echo "WARNING: micromamba clean failed; the environments themselves are installed." >&2
 }
 
 # An optional environment is updated in place, never removed first: its packages may be unavailable
@@ -353,22 +431,11 @@ if ! find_in_bashrc "##------------> MF4 ADDED"; then
 	echo "Added MATAFILER4 paths to ~/.bashrc"
 fi
 
-# merged environments: MF4binners (MetaBAT2, canopy) and MF4motus (mOTUs) into MF4, MF4_R into MF4checkm2
-legacy_envs=(MGTK MGTK_R MGTKbinners MGTKcheckm2 MGTKgtdbtk MGTKphylo MGTKsemibin MGTKwhokar
-	MF4binners MF4motus MF4_R)
-if ((REMOVE_LEGACY_ENVS)); then
-	for legacy_env in "${legacy_envs[@]}"; do
-		if env_exists "$legacy_env"; then
-			echo "Removing obsolete environment $legacy_env"
-			"$MAMBA_E" env remove -y -n "$legacy_env"
-		fi
-	done
-else
-	for legacy_env in "${legacy_envs[@]}"; do
-		if env_exists "$legacy_env"; then
-			echo "Obsolete environment $legacy_env was left untouched; use --remove-legacy-envs to remove it."
-		fi
-	done
+handle_legacy_environments
+if ((CLEAN_INSTALL)); then
+	echo "Clean installation: removing the MATAFILER4 environments to create them again (databases are kept)"
+	remove_defined_environments
+	rm -f -- "$MFdir"/.install_*.log
 fi
 
 export PIP_USER=false
@@ -490,6 +557,10 @@ if ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 fi
 ensure_environment MF4phylo "$INSTdir/phylo.yml"
 verify_environment_tools MF4phylo "$INSTdir/phylo.yml" "BGZF compression" bgzip
+
+if ((CLEAN_INSTALL)); then
+	clean_package_cache
+fi
 
 echo
 echo "How to download GTDB and GTDB-Tk databases"

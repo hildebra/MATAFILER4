@@ -2,8 +2,9 @@ use strict;
 use warnings;
 
 # Environment handling of helpers/install/installer.sh: an environment is created, updated in place
-# while its definition is unchanged, and rebuilt when the definition changed. Runs the installer's own
-# shell functions against a micromamba stand-in (t/stubs/micromamba).
+# while its definition is unchanged, and rebuilt when the definition changed; obsolete environments are
+# reported or removed; --clean removes the current environments and cleans micromamba's caches.
+# Runs the installer's own shell functions against a micromamba stand-in (t/stubs/micromamba).
 
 use Digest::SHA qw(sha256_hex);
 use File::Spec;
@@ -21,18 +22,28 @@ open my $fh, '<', $installer or die "Cannot read $installer: $!\n";
 my $source = do { local $/; <$fh> };
 close $fh;
 my $functions = '';
-for my $name (qw(die env_exists env_prefix ensure_environment ensure_optional_environment yml_pin)) {
+for my $name (qw(die env_list env_exists env_prefix ensure_environment ensure_optional_environment yml_pin
+		defined_environments remove_environment handle_legacy_environments remove_defined_environments
+		clean_package_cache)) {
 	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
 	$functions .= $1;
 }
 $source =~ /^(DEFINITION_STAMP=.*\n)/m or BAIL_OUT('installer.sh has no DEFINITION_STAMP');
 $functions .= $1;
+for my $array (qw(LEGACY_ENVS POSSIBLE_LEGACY_ENVS)) {
+	$source =~ /^(\Q$array\E=\(.*?\)\n)/ms or BAIL_OUT("installer.sh has no $array");
+	$functions .= $1;
+}
+my $header = join "\n", 'set -Eeuo pipefail', "MAMBA_E='STUB'", "MFdir='ROOT'",
+	'INSTdir="${TEST_INSTDIR:-}"', 'REMOVE_LEGACY_ENVS="${TEST_REMOVE_LEGACY:-0}"', '';
 
 my $root = tempdir(CLEANUP => 1);
 $root =~ s{\\}{/}g;
 my $script = "$root/functions.sh";
 open my $out, '>', $script or die "Cannot write $script: $!\n";
-print {$out} "set -Eeuo pipefail\nMAMBA_E='$stub'\nMFdir='$root'\n$functions\n\"\$\@\"\n";
+$header =~ s/STUB/$stub/;
+$header =~ s/ROOT/$root/;
+print {$out} "$header$functions\n\"\$\@\"\n";
 close $out;
 local $ENV{MF4_TEST_MAMBA_ROOT} = "$root/mamba";
 
@@ -43,7 +54,7 @@ sub run_function {
 	my $output = `bash '$script' @_ 2>&1`;
 	my $status = $? >> 8;
 	my $calls = read_file("$root/mamba/calls") // '';
-	my @actions = map { /^(env remove|create|install)\b/ ? $1 : () } split /\n/, $calls;
+	my @actions = map { /^(env remove|create|install|clean)\b/ ? $1 : () } split /\n/, $calls;
 	return ($status, "@actions", $output);
 }
 
@@ -121,6 +132,66 @@ for my $check (['checkm2.yml', 'checkm2'], ['checkm2.yml', 'metaphlan'], ['MF4.y
 	my ($pin) = `bash '$script' yml_pin '$path' $package`;
 	chomp($pin //= '');
 	like($pin, qr/^\d+(?:\.\d+)+$/, "$file pins $package, which the installer's database markers need");
+}
+
+# obsolete environments and --clean
+use File::Path qw(make_path remove_tree);
+my $envs = "$root/mamba/envs";
+remove_tree($envs);
+make_path("$envs/$_") for qw(MGTK MGTKphylo MFF MF4binners MF4_R checkm2 Rbase otherproject MF4 MF4phylo);
+my $defs = "$root/defs";
+make_path($defs);
+write_file("$defs/MF4.yml", "name: MF4\ndependencies:\n  - samtools\n");
+write_file("$defs/phylo.yml", "name: MF4phylo\ndependencies:\n  - iqtree\n");
+write_file("$defs/new.yml", "name: MF4new\ndependencies:\n  - pigz\n");
+local $ENV{TEST_INSTDIR} = $defs;
+sub present { join ' ', grep { -d "$envs/$_" } @_ }
+my @all = qw(MGTK MGTKphylo MFF MF4binners MF4_R checkm2 Rbase otherproject MF4 MF4phylo);
+
+($status, $actions, $output) = run_function('handle_legacy_environments');
+is($status, 0, 'obsolete environments are checked') or diag($output);
+is($actions, '', 'without --clean or --remove-legacy-envs nothing is removed');
+like($output, qr/Obsolete environment MGTKphylo was left untouched; use --clean/, 'obsolete environments are reported');
+like($output, qr/Environment checkm2 may be left over from MG-TK/, 'generic MG-TK names are reported');
+unlike($output, qr/otherproject|MF4phylo/, 'unrelated and current environments are not mentioned');
+
+{
+	local $ENV{TEST_REMOVE_LEGACY} = 1;
+	($status, $actions, $output) = run_function('handle_legacy_environments');
+	is($status, 0, 'obsolete environments are removed') or diag($output);
+	is(present(@all), 'checkm2 Rbase otherproject MF4 MF4phylo',
+		'MG-TK, MATAFILER3 and merged MATAFILER4 environments are removed; generic, unrelated and current ones are kept');
+	like($output, qr/Environment Rbase may be left over from MG-TK; it is kept/, 'kept generic environments are still reported');
+}
+
+($status, $actions, $output) = run_function('remove_defined_environments');
+is($status, 0, '--clean removes the current environments, also when a definition has none yet') or diag($output);
+is(present(@all), 'checkm2 Rbase otherproject', '--clean removes exactly the environments the definitions name');
+
+{
+	local $ENV{MF4_TEST_MAMBA_FAIL} = 'list';
+	for my $function (qw(handle_legacy_environments remove_defined_environments)) {
+		($status, $actions, $output) = run_function($function);
+		isnt($status, 0, "$function stops when micromamba cannot list environments");
+		like($output, qr/Unable to list micromamba environments/, "$function says why it stopped");
+	}
+	($status, $actions, $output) = run_function('ensure_environment', 'MF4', "$defs/MF4.yml");
+	isnt($status, 0, 'ensure_environment stops when micromamba cannot list environments');
+	is($actions, '', 'nothing is created or removed without an environment listing');
+}
+
+($status, $actions) = run_function('clean_package_cache');
+is($actions, 'clean', '--clean runs micromamba clean');
+like(read_file("$root/mamba/calls"), qr/^clean --all --trash --yes$/m,
+	'micromamba clean removes unused packages, tarballs and trash files');
+{
+	local $ENV{TEST_INSTDIR} = $installDir;
+	$ENV{TEST_INSTDIR} =~ s{\\}{/}g;
+	my @defined = split /\n/, `bash '$script' defined_environments`;
+	ok(scalar(grep { $_ eq 'MF4' } @defined), "the repository's definitions name the MF4 environment");
+	my %legacy = map { $_ => 1 } map { split ' ' } (`bash -c 'source "$script" true; echo "\${LEGACY_ENVS[*]} \${POSSIBLE_LEGACY_ENVS[*]}"'`);
+	ok($legacy{MGTK} && $legacy{MF4binners} && $legacy{checkm2}, 'the obsolete environment lists are read');
+	is(join(' ', grep { $legacy{$_} } @defined), '', 'no current environment is listed as obsolete');
 }
 
 done_testing();
