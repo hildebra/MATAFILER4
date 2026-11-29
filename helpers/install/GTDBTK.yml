@@ -1,24 +1,10 @@
 name: MF4gtdbtk
 channels:
-- bioconda
 - conda-forge
-#- https://repo.anaconda.com/pkgs/main
+- bioconda
 dependencies:
-  - conda-forge::numpy
-  - conda-forge::scipy
-  - blas[build=openblas]
+  # GTDB-Tk 2.6 uses the R226 reference package that helpers/install/get_gtdb.pl installs;
+  # 2.7 and later need the R232 package.
+  - python=3.12
   - gtdbtk=2.6
-  - pigz=2.8
-  - htslib=1.23 #bgzip (BGZF compression)
-#  - bioconda::mash=2.3
-#  - whokaryote=1.1.2 (downgrades pytorch etc..)
-#  - checkm2 >= 1 (downgrades pytorch etc..)
-  - gsl=2.6
-#  - samtools=1.16
-#  - bzip2=1.0.8
-
-#  - comebin>=1.0
-#  - metaphlan
-#  - typing_extensions=4.4.0
-#  - pydantic>=1.9
-
+  - htslib=1.24 #bgzip (BGZF compression)

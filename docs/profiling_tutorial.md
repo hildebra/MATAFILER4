@@ -37,7 +37,7 @@ The versions checked against the upstream interfaces on 24 August 2026 are:
 | Program | Bundled version | Conda environment | Database used by this tutorial |
 |---|---:|---|---|
 | MetaPhlAn | 4.2.6 | `MF4checkm2` | `mpa_vJan25_CHOCOPhlAnSGB_202503` |
-| mOTUs | 4.1.0 | `MF4motus` | mOTUs marker-gene DB 4.1 |
+| mOTUs | 4.1.0 | `MF4` | mOTUs marker-gene DB 4.1 |
 | Protal | 0.6.0a (MATAFILER needs 0.7.8 or later, see [configuration](configuration.md#protal-database)) | `MF4` | A compatible Protal full or mini database |
 
 MetaPhlAn 4.2.6 and mOTUs 4.1.0 were the current upstream releases at that
@@ -60,7 +60,7 @@ micromamba run -n MF4checkm2 metaphlan --install \
   --db_dir /path/to/DBs/MP4 \
   --index mpa_vJan25_CHOCOPhlAnSGB_202503
 
-micromamba run -n MF4motus motus downloadMGDB \
+micromamba run -n MF4 motus downloadMGDB \
   -db /path/to/DBs/mOTUs
 ```
 
@@ -72,7 +72,7 @@ Verify the programs after installation:
 
 ```bash
 micromamba run -n MF4checkm2 metaphlan --version
-micromamba run -n MF4motus motus --help
+micromamba run -n MF4 motus --help
 micromamba run -n MF4 protal --help
 perl MATAF4.pl -checkInstall
 ```

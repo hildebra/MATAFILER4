@@ -612,7 +612,7 @@ sub jgi_depth_cmd{
 	$covCmd .= "rm -f $out.jgi.*\n";
 	if ($isCram || $filterBams){
 		die "jgi_depth_cmd:::No reference Fasta given for @dirSS\n" if ($isCram && $refFA eq "");
-		# Convert all CRAMs to temp BAMs before activation (samtools is in the base env, not MF4binners),
+		# Convert all CRAMs to temp BAMs before any activation (a site config may give jgiDepth an env: prefix),
 		# dropping alignments the CRAM keeps only as discarded (FLAG 0x200 QCFAIL / 0x400 duplicate)
 		for (my $i=0;$i<@mapping_files;$i++){
 			my $isCramFile = $mapping_files[$i] =~ /\.cram$/i;

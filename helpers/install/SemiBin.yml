@@ -1,7 +1,7 @@
 name: MF4semibin
 channels:
-- bioconda
 - conda-forge
-#- https://repo.anaconda.com/pkgs/main
+- bioconda
 dependencies:
-  - bioconda::semibin=2.4.0
+  - python=3.12
+  - semibin=2.6.1

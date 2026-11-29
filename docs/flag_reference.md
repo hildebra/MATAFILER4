@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.1.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.2.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.72` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.56` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.60` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -155,7 +155,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-Binner`, `-MetaBat2`, `-binSpeciesMG` | integer | `0` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder, 4: GenomeFace, 5: SCGBinner |
+| `-Binner`, `-MetaBat2`, `-binSpeciesMG` | integer | `0` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder (not installed by installer.sh), 4: GenomeFace, 5: SCGBinner |
 | `-BinnerCores` | integer | `9` | stable | cores used for Binning process (and checkM) |
 | `-BinnerMem` | integer | `0` | stable | define binning memory, Gb, 0=auto |
 | `-minBinnerAssemblyMB` | float | `2` | stable | Skip binning when the assembly holds fewer million sequence bases; empty binner outputs are published instead. `0` disables the cutoff. |
@@ -242,7 +242,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-SNPcores` | integer | `10` | stable | Maximum cores used by consensus SNP calling. |
 | `-SNPconsMinDepth` | integer | `0` | stable | how many reads coverage to include position for consensus call? |
 | `-SNPnormINDEL` | integer | `1` | stable | using bcftools norm to left-align indels |
-| `-SVcaller` | integer | `0` | stable | calling structural variants: 1=delly, 2=gridss. Default (0). |
+| `-SVcaller` | integer | `0` | stable | calling structural variants: 1=delly, 2=gridss (not implemented). Default (0). |
 
 ## Functional profiling (diamond)
 

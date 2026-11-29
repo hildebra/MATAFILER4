@@ -1,0 +1,57 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+
+# Test-only stand-in for micromamba, for the environment handling of
+# helpers/install/installer.sh. Environments are directories under
+# $MF4_TEST_MAMBA_ROOT/envs; every call is appended to $MF4_TEST_MAMBA_ROOT/calls.
+#   env list                      header lines, then one environment name per line
+#   env remove -y -n NAME         deletes the environment directory
+#   create|install --name NAME .. creates the directory (install requires it)
+#   run -n NAME sh -c ...         runs the command with CONDA_PREFIX set
+# $MF4_TEST_MAMBA_FAIL=create|install makes that action fail.
+
+use File::Path qw(make_path remove_tree);
+
+my $root = $ENV{MF4_TEST_MAMBA_ROOT} // die "MF4_TEST_MAMBA_ROOT is not set\n";
+my $envs = "$root/envs";
+make_path($envs);
+open my $calls, '>>', "$root/calls" or die "Cannot open $root/calls: $!\n";
+print {$calls} join(' ', @ARGV), "\n";
+close $calls;
+
+sub env_name {
+	my @args = @_;
+	for my $i (0 .. $#args - 1) {
+		return $args[$i + 1] if $args[$i] eq '-n' || $args[$i] eq '--name';
+	}
+	die "fake micromamba: no environment name in @args\n";
+}
+
+my $command = shift @ARGV // '';
+if ($command eq '--version') {
+	print "0.0.0-test\n";
+} elsif ($command eq 'env' && ($ARGV[0] // '') eq 'list') {
+	opendir(my $dh, $envs) or die "Cannot read $envs: $!\n";
+	print "  Name  Active  Path\n";
+	print "  $_          $envs/$_\n" for sort grep { !/^\./ } readdir $dh;
+	closedir $dh;
+} elsif ($command eq 'env' && ($ARGV[0] // '') eq 'remove') {
+	remove_tree("$envs/" . env_name(@ARGV));
+} elsif ($command eq 'create' || $command eq 'install') {
+	exit 1 if ($ENV{MF4_TEST_MAMBA_FAIL} // '') eq $command;
+	my $name = env_name(@ARGV);
+	die "fake micromamba: environment $name does not exist\n"
+		if $command eq 'install' && !-d "$envs/$name";
+	make_path("$envs/$name");
+} elsif ($command eq 'run') {
+	my $name = env_name(@ARGV);
+	exit 1 unless -d "$envs/$name";
+	shift @ARGV while @ARGV && $ARGV[0] ne $name;
+	shift @ARGV;
+	$ENV{CONDA_PREFIX} = "$envs/$name";
+	exec @ARGV or die "fake micromamba: cannot run @ARGV: $!\n";
+} else {
+	die "fake micromamba: unsupported call: $command @ARGV\n";
+}
+exit 0;

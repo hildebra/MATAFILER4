@@ -8,7 +8,6 @@ sdm	[MFLRDir]/bin/./sdm
 LCA	[MFLRDir]/bin/./LCA
 readCov	[MFLRDir]/bin/./rdCover
 MSAfix	[MFLRDir]/bin/./MSAfix
-# canopy	cc.bin	env:MF4binners
 canopy	[MFLRDir]/bin/./cc.bin
 
 clusterMAGs	[MFLRDir]/bin/./clusterMAGs
@@ -83,12 +82,12 @@ fubarJson_scr	python [MFLRDir]/secScripts/phylo/fubarDNDS.py
 #link to R exe
 Rscript	Rscript
 
-#MFF R scripts
+#MFF R scripts (they run in MF4checkm2, which has R through MetaPhlAn)
 Rpath	[MFLRDir]/secScripts/R_scripts/
-filterMB2core	[Rscript] [Rpath]/filterMB2.R	env:MF4_R
-neighborTree	[Rscript] [Rpath]/neighborTree.R	env:MF4_R
-vizBtwPhylo_R	[Rscript] [Rpath]/MGSTree_visual.R	env:MF4_R
-qcMakeHTMLReport	[Rscript] [Rpath]/QC_make_html.R	env:MF4_R
+filterMB2core	[Rscript] [Rpath]/filterMB2.R	env:MF4checkm2
+neighborTree	[Rscript] [Rpath]/neighborTree.R	env:MF4checkm2
+vizBtwPhylo_R	[Rscript] [Rpath]/MGSTree_visual.R	env:MF4checkm2
+qcMakeHTMLReport	[Rscript] [Rpath]/QC_make_html.R	env:MF4checkm2
 
 
 ## taxonomic profiling, if requrested ##
@@ -103,7 +102,7 @@ hostile	hostile
 hostileDB	[DBDir]/hostile/	#installer.sh downloads it to DBDir (default $MF4DIR/data/DBs/)
 #-profileTaxaTarget: set the full path, <TaxaTarget dir>/run_pipeline_scripts/run_protist_pipeline_fda.py (MF4 reads environment.txt next to it)
 TaxaTarget	python run_protist_pipeline_fda.py
-motus2	motus	env:MF4motus
+motus2	motus
 #kaijuDir	[BINDir]/kaiju/bin/
 #microCens	python [BINDir]/MicrobeCensus-1.1.0/scripts/run_microbe_census.py
 mTAGs	mtags
@@ -210,7 +209,7 @@ bwt2	bowtie2
 strobealign	strobealign
 bwa	bwa
 minimap2	minimap2
-jgiDepth	jgi_summarize_bam_contig_depths	env:MF4binners #/g/bork3/home/hildebra/bin/metabat/./jgi_summarize_bam_contig_depths
+jgiDepth	jgi_summarize_bam_contig_depths
 #bedCov	genomeCoverageBed
 #mosdepth	mosdepth #mosdepth turned out to be even slower than bedtools on metag data..
 hmmsearch	hmmsearch
@@ -227,7 +226,7 @@ pprodigal	pprodigal
 #only if euk metagenomes to be processed
 #	env:MFF
 augustus	augustus
-whokaryote	whokaryote.py	env:MF4whokar
+whokaryote	whokaryote.py	#not installed (sortCtgKingdom2.pl is unused)
 
 
 
@@ -350,7 +349,7 @@ legacyVEF_outputDir
 legacyVEF_outputVCF
 
 # Additional optional legacy tools. Site-specific paths are intentionally blank.
-MetaDecoder	metadecoder	env:MF4binners
+MetaDecoder	metadecoder	#-binSpeciesMG 3: not installed; pip install metadecoder into MF4 to use it
 bam2cns
 blat	blat
 br2dCnt
@@ -415,12 +414,10 @@ foldseek	foldseek
 
 ## binning ##
 #maxBin	perl [MFLRDir]/bin/MaxBin-1.4.2/run_MaxBin.pl
-metabat2	metabat2	env:MF4binners
+metabat2	metabat2
 GenomeFace	genomeface	env:MF4genomeface
 SCGBinner	scgbinner	env:MF4scgbinner
-# SemiBin	SemiBin	env:MF4binners
 SemiBin	SemiBin	env:MF4semibin
-# SemiBin2	SemiBin2	env:MF4binners
 SemiBin2	SemiBin2	env:MF4semibin
 semibinGTDB	[DBDir]/mmseqs2-GTDB/
 #MetaDecoder	metadecoder
@@ -428,9 +425,6 @@ semibinGTDB	[DBDir]/mmseqs2-GTDB/
 checkm	checkm
 #checkm2 requires to be installed in a conda environment called "checkm2" (same as in checkm2 github installation docs)
 checkm2	checkm2	env:MF4checkm2
-
-#growth rates
-pilea	pilea	env:MF4binners
 
 ## marker gene detection/ usage ##
 #		miTag related

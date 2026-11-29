@@ -13,7 +13,8 @@ usage() {
 Usage: installer.sh [options]
 
 Options:
-  --remove-legacy-envs  Remove obsolete MGTK-named micromamba environments.
+  --remove-legacy-envs  Remove obsolete micromamba environments: MGTK*, and MF4binners, MF4motus
+                        and MF4_R, whose tools are now in MF4 and MF4checkm2.
   --refresh-databases   Redownload the CheckM2, MetaPhlAn, and mOTUs databases.
   -h, --help            Show this help message.
 EOF
@@ -129,15 +130,34 @@ find_in_bashrc() {
 	[[ -f "$HOME/.bashrc" ]] && grep -Fq -- "$marker" "$HOME/.bashrc"
 }
 
+env_prefix() {
+	"$MAMBA_E" run -n "$1" sh -c 'printf "%s\n" "$CONDA_PREFIX"'
+}
+
+# An environment records the checksum of the definition it was built from. When the definition
+# changes, the environment is rebuilt: an in-place update never removes packages a definition dropped.
+DEFINITION_STAMP=".mf4-definition.sha256"
+
 ensure_environment() {
 	local name=$1
 	local definition=$2
+	local rebuild=${3:-1} # 0: update a changed environment in place instead
 	local log="$MFdir/.install_${name}.log"
-	local action
+	local action checksum prefix
 
+	checksum="$(sha256sum -- "$definition" | cut -d ' ' -f 1)" || die "Cannot read $definition."
 	if env_exists "$name"; then
-		action=install
-		echo "Updating $name environment"
+		prefix="$(env_prefix "$name")" || prefix=""
+		if ((rebuild == 0)) || [[ -n "$prefix" && -f "$prefix/$DEFINITION_STAMP" \
+				&& "$(<"$prefix/$DEFINITION_STAMP")" == "$checksum" ]]; then
+			action=install
+			echo "Updating $name environment"
+		else
+			echo "Rebuilding $name environment: it was not built from the current $definition" \
+				"(packages added to it by hand are not kept)"
+			"$MAMBA_E" env remove -y -n "$name" >/dev/null || die "Could not remove $name before rebuilding it."
+			action=create
+		fi
 	else
 		action=create
 		echo "Creating $name environment"
@@ -146,6 +166,8 @@ ensure_environment() {
 	if "$MAMBA_E" "$action" --name "$name" --channel-priority flexible -y -f "$definition" \
 			>"$log" 2>&1; then
 		rm -f -- "$log"
+		prefix="$(env_prefix "$name")" && printf '%s\n' "$checksum" > "$prefix/$DEFINITION_STAMP" \
+			|| echo "WARNING: could not record the definition checksum of $name; the next run rebuilds it." >&2
 	else
 		local status=$?
 		echo "ERROR: micromamba $action failed for $name (exit $status). Last lines of the log:" >&2
@@ -177,11 +199,18 @@ verify_environment_tools() {
 	echo "Verified $purpose tools in $environment: $*"
 }
 
+# version a definition pins for a package ("- [channel::]name=1.2.3" or "name ==1.2.3"), empty if unpinned
+yml_pin() {
+	sed -n "s/^[[:space:]]*-[[:space:]]*\([A-Za-z-]*::\)\{0,1\}$2[[:space:]]*==\{0,1\}[[:space:]]*\([0-9][^[:space:]#,]*\).*/\2/p" "$1" | head -n 1
+}
+
+# An optional environment is updated in place, never removed first: its packages may be unavailable
+# when the installer runs (GenomeFace comes from an external channel).
 ensure_optional_environment() {
 	local name=$1
 	local definition=$2
 
-	if ensure_environment "$name" "$definition"; then
+	if ensure_environment "$name" "$definition" 0; then
 		return 0
 	fi
 
@@ -324,7 +353,9 @@ if ! find_in_bashrc "##------------> MF4 ADDED"; then
 	echo "Added MATAFILER4 paths to ~/.bashrc"
 fi
 
-legacy_envs=(MGTK MGTK_R MGTKbinners MGTKcheckm2 MGTKgtdbtk MGTKphylo MGTKsemibin MGTKwhokar)
+# merged environments: MF4binners (MetaBAT2, canopy) and MF4motus (mOTUs) into MF4, MF4_R into MF4checkm2
+legacy_envs=(MGTK MGTK_R MGTKbinners MGTKcheckm2 MGTKgtdbtk MGTKphylo MGTKsemibin MGTKwhokar
+	MF4binners MF4motus MF4_R)
 if ((REMOVE_LEGACY_ENVS)); then
 	for legacy_env in "${legacy_envs[@]}"; do
 		if env_exists "$legacy_env"; then
@@ -350,6 +381,8 @@ verify_environment_tools MF4 "$INSTdir/MF4.yml" "ENA/SRA archive downloads" \
 verify_environment_tools MF4 "$INSTdir/MF4.yml" "BGZF compression" bgzip
 verify_environment_tools MF4 "$INSTdir/MF4.yml" "Protal profiling" \
 	protal protal_profile_utils
+verify_environment_tools MF4 "$INSTdir/MF4.yml" "mOTUs profiling" \
+	motus vsearch
 ensure_eggnog_mapper
 report_newest_eggnog_mapper
 ensure_yoke
@@ -383,19 +416,21 @@ fi
 
 ensure_environment MF4gtdbtk "$INSTdir/GTDBTK.yml"
 ensure_environment MF4semibin "$INSTdir/SemiBin.yml"
-ensure_environment MF4binners "$INSTdir/Binners.yml"
 ensure_optional_environment MF4genomeface "$INSTdir/MF4genomeface.yml"
 ensure_environment MF4scgbinner "$INSTdir/SCGBinner.yml"
 ensure_environment MF4checkm2 "$INSTdir/checkm2.yml"
-ensure_environment MF4motus "$INSTdir/motus.yml"
-verify_environment_tools MF4motus "$INSTdir/motus.yml" "mOTUs profiling" \
-	motus vsearch
+# MATAFILER's R scripts run in MF4checkm2 (secScripts/R_scripts/)
+"$MAMBA_E" run -n MF4checkm2 Rscript --vanilla -e \
+	'suppressPackageStartupMessages({library(ggtree); library(phytools); library(cowplot); library(rmarkdown)})'
 
-CHECKM2_VERSION="1.0.2"
-METAPHLAN_VERSION="4.2.6"
+# database versions follow the tool versions the definitions pin
+CHECKM2_VERSION="$(yml_pin "$INSTdir/checkm2.yml" checkm2)"
+METAPHLAN_VERSION="$(yml_pin "$INSTdir/checkm2.yml" metaphlan)"
 METAPHLAN_DB_INDEX="mpa_vJan25_CHOCOPhlAnSGB_202503"
-MOTUS_VERSION="4.1.0"
+MOTUS_VERSION="$(yml_pin "$INSTdir/MF4.yml" motus)"
 MOTUS_DB_VERSION="4.1"
+[[ -n "$CHECKM2_VERSION" && -n "$METAPHLAN_VERSION" && -n "$MOTUS_VERSION" ]] \
+	|| die "CheckM2, MetaPhlAn or mOTUs is not pinned in checkm2.yml/MF4.yml."
 CM2DB="$DBdir/CM2"
 MP4DB="$DBdir/MP4"
 MOTUSDB="$DBdir/mOTUs"
@@ -441,7 +476,7 @@ if ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 		printf '%s\n' "$MOTUS_VERSION:$MOTUS_DB_VERSION" > "$MOTUS_MARKER"
 	else
 		echo "Installing mOTUs $MOTUS_VERSION database $MOTUS_DB_VERSION"
-		motus_download=("$MAMBA_E" run -n MF4motus motus downloadMGDB -db "$MOTUSDB")
+		motus_download=("$MAMBA_E" run -n MF4 motus downloadMGDB -db "$MOTUSDB")
 		if [[ -d "$MOTUSDB/db_mOTU" ]]; then
 			motus_download+=(-f)
 		fi
@@ -455,9 +490,6 @@ if ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 fi
 ensure_environment MF4phylo "$INSTdir/phylo.yml"
 verify_environment_tools MF4phylo "$INSTdir/phylo.yml" "BGZF compression" bgzip
-ensure_environment MF4_R "$INSTdir/MGTK_R.yml"
-"$MAMBA_E" run -n MF4_R Rscript --vanilla -e \
-	'suppressPackageStartupMessages(library(ggtree))'
 
 echo
 echo "How to download GTDB and GTDB-Tk databases"

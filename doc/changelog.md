@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-11-29 — MATAF4 4.2.0: fewer, leaner and updated micromamba environments
+
+- **Problem:** the environments in `helpers/install/` had collected packages nothing calls, pins that forced old builds, and environments for single tools.
+  - `MF4` installed GRIDSS, which `-SVcaller 2` never reaches ("not implemented"). It brought Java, R 4.6 with tidyverse and Bioconductor, RepeatMasker and X11 libraries, and pinned HTSlib, samtools and bcftools to 1.23. trimmomatic (Java; the pipeline uses sdm), CMake, make, vim and git were unused too.
+  - `MF4binners` held only MetaBAT2 in practice: pilea is not called, and canopy runs from `bin/cc.bin`. `MF4motus` held only mOTUs. Each was a separate Python and library stack.
+  - `MF4_R` was a second R installation next to the R that MetaPhlAn already installs in `MF4checkm2`. It also lacked `rmarkdown` and `tidyr`, which the `-writeStats` HTML report needs.
+  - `MF4checkm2` held CheckM2 1.0.2 with Python 3.8, numpy 1.19 and TensorFlow 2.5; it took over 10 minutes to solve.
+  - `GTDBTK.yml` pinned `gsl=2.6`, which forces fastANI 1.32 (zlib <1.3): a fresh `MF4gtdbtk` no longer solved.
+  - `Rbase.yml`, `whokaryote.yml` and `reqPackages.R` were not used by the installer. The config pointed whokaryote and MetaDecoder at environments that never had them; their keys now name the bare command.
+- **Merged environments:**
+  - MetaBAT2 (`jgiDepth`, `metabat2`), canopy and mOTUs (`motus2`) are now in `MF4`, so their config keys have no `env:` prefix.
+  - The R scripts (`filterMB2core`, `neighborTree`, `vizBtwPhylo_R`, `qcMakeHTMLReport`) run in `MF4checkm2`, which now also has `phytools`, `cowplot`, `ggtree` and `rmarkdown`.
+  - `MF4phylo` stays separate: it does not solve together with `MF4`. `MF4scgbinner` stays separate: SCGBinner pins Python 3.9 and numpy 1.19.
+  - Seven environments remain instead of ten. A dry-run solve of all definitions gives 1,406 packages (3.7 GB download) instead of 1,964 (4.9 GB, without the old GTDB-Tk definition, which no longer solves; GenomeFace not counted); `MF4` alone goes from 576 packages to 343, with mOTUs and MetaBAT2 included.
+- **Updates:** Python 3.12 in every environment except SCGBinner's. Kraken2 2.17.2, strobealign 0.20.0, MMseqs2 20, flye 2.9.7, vsearch 2.32.0, delly 2.8.2 and SortMeRNA 8.0.2 in `MF4`. HTSlib, samtools and bcftools 1.24, which delly 2.8 and MetaBAT2 2.18 are built against. CheckM2 1.1.0 (new database), SemiBin 2.6.1, IQ-TREE 3.1.4, PhyML 3.3.20260528. SCGBinner 1.0.5 comes from its Bioconda package instead of a git pip install.
+  - SortMeRNA 8 was run with MATAFILER's two command lines (`catchLSUSSU.pl`, `lotus_LCA_blast3.pl`), on its own index and on one built by 7.0.0: output identical to 7.0.0.
+- **Kept on purpose:**
+  - GTDB-Tk 2.6: 2.7 and later need the R232 reference package, and `get_gtdb.pl` installs R226.
+  - MetaPhlAn 4.2.6: 4.3 (released 26 Nov 2026) needs the new `mpa_vJan26` database and changes the eukaryote output.
+  - `sdm`, `lca`, `rtk2` and canopy from Bioconda stay in `MF4` (`rtk2` re-enabled), although the pipeline runs the copies in `bin/`.
+  - Version limits: sdm 3.67, raxml-ng 2.0.4 and DIAMOND 2.2.9 need HTSlib 1.25 or a newer SQLite than delly, freebayes and Python 3.12 builds allow.
+- **Installer:**
+  - Reports `MF4binners`, `MF4motus` and `MF4_R` as obsolete, and removes them with `--remove-legacy-envs`.
+  - Checks `motus`/`vsearch` in `MF4` and the R packages in `MF4checkm2`.
+  - Rebuilds an environment when its `.yml` changed since it was built (checksum in `.mf4-definition.sha256` in the environment), instead of updating it in place: an in-place update never removes packages a definition dropped, so existing `MF4` installs would have kept GRIDSS, R and Java. Environments from older installers have no checksum and are rebuilt once; packages added to them by hand are not kept. The optional `MF4genomeface` (external channel) is still updated in place.
+  - Reads the CheckM2, MetaPhlAn and mOTUs versions for its database markers from the `.yml` pins (`yml_pin`).
+  - The old CheckM2 database fails CheckM2 1.1's checksum, so the installer downloads the new one to the same path.
+- Tests: `t/installer_environments.t` runs the installer's environment functions against a micromamba stand-in (`t/stubs/micromamba`): create, update in place, rebuild after a definition change or without a checksum, in-place update of an optional environment, failed create, and `yml_pin`. All definitions solve with micromamba 2.9 (`--dry-run`). `MF4`, `MF4checkm2`, `MF4phylo`, `MF4gtdbtk` and `MF4semibin` were installed in WSL, and their tools were checked:
+  - In `MF4`, eggNOG-mapper v3 and its compiled modules import, and yoke installs and runs.
+  - In `MF4checkm2`, `neighborTree.R` and `MGSTree_visual.R` (ggtree 4.0.5) ran on test trees.
+
 ## 2026-11-24 — MATAF4 4.1.0: semantic versioning; BGZF compression throughout the pipeline (geneCat 0.72, buildTree5 5.94)
 
 - **Versioning:** `MATAF4.pl` versions are now `MAJOR.MINOR.PATCH`, held as a string. 4.1.0 follows 4.49. The version is only printed (start banner, `-help`); no output, checkpoint or completion record stores or compares it.

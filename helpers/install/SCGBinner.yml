@@ -2,26 +2,13 @@ name: MF4scgbinner
 channels:
   - conda-forge
   - bioconda
+# SCGBinner pins Python 3.9, numpy 1.19 and pandas 1.4, so it cannot share an environment with SemiBin.
+# Bioconda's package has no PyTorch: the CUDA 11.8 wheels below are SCGBinner's documented GPU setup.
 dependencies:
-  - python=3.9
-  - biopython
-  - numpy=1.19
-  - scipy
-  - igraph
-  - leidenalg
-  - joblib
-  - pandas=1.4
-  - scikit-learn
-  - pyyaml
-  - tensorboard
-  - tqdm
-  - hnswlib
-  - atomicwrites
-  - bedtools
+  - scgbinner=1.0.5
   - pip
   - pip:
     - --index-url https://download.pytorch.org/whl/cu118
     - torch==2.0.0
     - torchvision==0.15.1
     - torchaudio==2.0.1
-    - git+https://github.com/htaohan/SCGBinner.git@v1.0.1

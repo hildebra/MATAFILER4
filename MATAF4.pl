@@ -258,7 +258,10 @@ sub createConsSNPandSVs;
 #4.1.0: 24.11.26: versions are now MAJOR.MINOR.PATCH (4.1.0 follows 4.49; a string, not a number).
 #       Compressed output is BGZF, written by bgzip (config key "bgzip", helpers bgzfCmd/
 #       bgzfFilesCmd/bgzfTreeCmd in Mods::IO_Tamoc_progs) instead of gzip/pigz; reading is unchanged.
-my $MATFILER_ver = "4.1.0";
+#4.2.0: 29.11.26: fewer, updated environments: MetaBAT2/canopy (MF4binners) and mOTUs (MF4motus) run
+#       in MF4, the R scripts (MF4_R) in MF4checkm2; GRIDSS, trimmomatic and other unused packages
+#       removed; CheckM2 1.1.0 (new database), SortMeRNA 8.0.2, SemiBin 2.6.1, HTSlib 1.24.
+my $MATFILER_ver = "4.2.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

@@ -13,7 +13,7 @@ MATAFILER4 is installed with the bundled installer script:
 bash helpers/install/installer.sh
 ```
 
-The installer uses `micromamba` to create and update the conda environments required by MATAFILER4. It can be rerun after major MATAFILER4 updates; existing environments are updated rather than fully reinstalled.
+The installer uses `micromamba` to create and update the conda environments required by MATAFILER4. It can be rerun after MATAFILER4 updates: an environment whose definition is unchanged is updated in place, one whose definition changed is rebuilt.
 
 ## Requirements
 
@@ -44,8 +44,9 @@ bash helpers/install/installer.sh
 
 The first installation can take a long time because several environments and databases are created or downloaded.
 
-Legacy `MGTK*` environments are reported but left untouched by default. Remove them
-explicitly only after reviewing their contents:
+Obsolete environments are reported but left untouched by default: the legacy `MGTK*`
+environments, and `MF4binners`, `MF4motus` and `MF4_R`, whose tools are now in `MF4`
+and `MF4checkm2`. Remove them explicitly only after reviewing their contents:
 
 ```bash
 bash helpers/install/installer.sh --remove-legacy-envs
@@ -88,29 +89,34 @@ export MF4DIR=/path/to/MATAFILER4/
 export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 ```
 
-4. Reports old legacy `MGTK*` environments. They are removed only when
-   `--remove-legacy-envs` is supplied.
-5. Creates or updates the MATAFILER4 conda environments, including:
+4. Reports obsolete environments (legacy `MGTK*`, `MF4binners`, `MF4motus`,
+   `MF4_R`). They are removed only when `--remove-legacy-envs` is supplied.
+5. Creates or updates the MATAFILER4 conda environments:
 
 | Environment | Main purpose |
 |---|---|
-| `MF4` | Main MATAFILER4 environment, including ENA/SRA download tools |
-| `MF4gtdbtk` | GTDB-Tk-related tools |
-| `MF4semibin` | SemiBin |
-| `MF4binners` | Additional binning tools |
+| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, ENA/SRA download tools |
+| `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts |
+| `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
+| `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
+| `MF4semibin` | SemiBin2 |
+| `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with PyTorch CUDA 11.8 wheels) |
 | `MF4genomeface` | Optional GenomeFace functionality; uses an external NERSC package channel |
-| `MF4scgbinner` | SCG-based binning |
-| `MF4checkm2` | CheckM2 and MetaPhlAn dependencies |
-| `MF4motus` | mOTUs 4 and its isolated Python/dependency stack |
-| `MF4phylo` | Phylogenetic tools |
-| `MF4_R` | R-based helper scripts |
+
+Each environment records the checksum of the `.yml` it was built from
+(`.mf4-definition.sha256` in the environment directory). When the `.yml` changed, the
+installer removes the environment and creates it again, because an in-place update never
+removes packages a definition dropped. Packages you added to an environment by hand are not kept; environments built by
+an installer before 4.2.0 have no checksum and are rebuilt once. The optional `MF4genomeface`
+is always updated in place, so an unreachable external channel never leaves you without it.
 
 After updating `MF4` from `helpers/install/MF4.yml`, the installer verifies
-`wget`, `pigz`, `prefetch`, `fasterq-dump`, `vdb-validate`, and `bgzip` (from
+`wget`, `pigz`, `prefetch`, `fasterq-dump`, `vdb-validate`, `bgzip` (from
 `htslib`, which compresses all pipeline output as BGZF; it is also checked in
-`MF4phylo`). A missing
+`MF4phylo`), `protal`, `motus` and `vsearch`. A missing
 command stops installation immediately, preventing archive-backed samples from
-failing later inside a workflow.
+failing later inside a workflow. In `MF4checkm2` it checks that the R packages
+`ggtree`, `phytools`, `cowplot` and `rmarkdown` load.
 
 `MF4` installs eggNOG-mapper v3 (3.0.0-beta6) with pip from its GitHub release,
 because it is not on Bioconda yet. The build uses the environment's Cython and
@@ -168,6 +174,10 @@ prints a warning and continues; rerun it later to install or update GenomeFace.
    - the MetaPhlAn database
    - the mOTUs marker-gene database
 
+CheckM2 1.1 needs its version-3 DIAMOND database: an existing database from CheckM2 1.0
+fails CheckM2's checksum check, and the installer downloads the new one to the same
+place (`DBDir/CM2/CheckM2_database/uniref100.KO.1.dmnd`).
+
 Successful CheckM2, MetaPhlAn, and mOTUs downloads receive version marker files.
 Missing or mismatched markers cause the installer to try the database setup again;
 `--refresh-databases` forces a fresh download. Database downloads are best-effort:
@@ -221,7 +231,7 @@ Then rerun the installer to update environments if dependency definitions change
 bash helpers/install/installer.sh
 ```
 
-This is expected usage and is usually much faster than the initial installation.
+This is expected usage. Packages already in the micromamba package cache are not downloaded again, so rebuilding an environment is faster than the first installation.
 
 ## Running the unit tests
 
@@ -282,7 +292,7 @@ checkm2 database --download --path /path/to/MATAFILER4/data/DBs/CM2/
 metaphlan --install --db_dir /path/to/MATAFILER4/data/DBs/MP4/ \
   --index mpa_vJan25_CHOCOPhlAnSGB_202503
 
-micromamba activate MF4motus
+micromamba activate MF4
 motus downloadMGDB -db /path/to/MATAFILER4/data/DBs/mOTUs/
 ```
 

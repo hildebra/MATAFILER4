@@ -2,6 +2,20 @@ name: MF4checkm2
 channels:
   - conda-forge
   - bioconda
+# CheckM2, MetaPhlAn and MATAFILER's R scripts (secScripts/R_scripts/, formerly the MF4_R environment).
+# MetaPhlAn already brings R with r-essentials (dplyr, tidyr, ggplot2, rmarkdown, knitr, pandoc) and ape.
 dependencies:
-  - checkm2 = 1.0.2
-  - bioconda::metaphlan=4.2.6
+  - python=3.12
+  # CheckM2 1.1 needs its version-3 DIAMOND database; installer.sh downloads it.
+  - checkm2=1.1.0
+  - metaphlan=4.2.6
+  - r-base=4.5
+  - r-ape
+  - r-phytools
+  - r-dplyr
+  - r-tidyr
+  - r-ggplot2
+  - r-cowplot
+  - r-rmarkdown
+  - r-knitr
+  - bioconductor-ggtree>=4.0

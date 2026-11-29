@@ -1,8 +1,0 @@
-name: MF4motus
-channels:
-- bioconda
-- conda-forge
-dependencies:
-  - bioconda::motus=4.1.0
-  - bioconda::bwa>=0.7.19
-  - bioconda::vsearch>=2.30.4

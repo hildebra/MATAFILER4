@@ -2,129 +2,89 @@ name: MF4
 channels:
   - https://repo.prefix.dev/conda-forge
   - https://repo.prefix.dev/bioconda
+# Main environment: everything MATAF4.pl, geneCat.pl and MGS.pl run without an "env:" config prefix,
+# plus MetaBAT2/canopy (formerly MF4binners) and mOTUs (formerly MF4motus).
+# Versions checked with a dry-run solve (micromamba 2.9, 2026-11-29).
 dependencies:
-#MF specific programs
-  - sdm>=3.27
-  - lca>=0.27
-#  - rtk2>=2.11
+#MF specific programs (MATAFILER itself uses the copies in bin/, see Mods/config_internal.txt)
+  - sdm>=3.63 # sdm 3.67 needs HTSlib 1.25, which delly and MetaBAT2 have no builds for yet
+  - lca>=0.37
+  - rtk2>=2.15
+  - canopy>=0.26
 
 #sys dependencies
-  # eggnog-mapper v3 (pip section below) needs Python >=3.9; tested with 3.11.
-  - python=3.11
+  # eggnog-mapper v3 (pip section below) and yoke need Python >=3.11.
+  - python=3.12
   - perl=5.32.1
-  - vim
   - wget=1.25.0
-  - xz>5.2.6
-  - bioconda::sra-tools>=3.2
-#  - zlib>=1.3
+  - xz
   - zstd>=1.5.2
   - bzip2=1.0.8
-  - conda-forge::cmake>=3.30
-  - conda-forge::cxx-compiler=1.11.0
-  - git>=2.45
-#  - curl=8.8.0
-#  - gsl
-#  - libacl=>2.3
-#  - gcc_impl_linux-64>=10
-#  - gcc_linux-64>=10
-#  - gfortran_impl_linux-64>=10
-#  - gfortran_linux-64>=10
-#  - gxx_impl_linux-64>=10
-#  - gxx_linux-64>=10
-#  - hdf5=1.12.2
-#  - ld_impl_linux-64>=2.36.1
-#  - libblas>=3.9.0
-#  - libcurl>=7.84.0
-  - conda-forge::make=4.4.1
-#  - conda-forge::ncurses=6.5
-#  - conda-forge::biopython=1.81
   - pigz=2.8
-  # bgzip: BGZF compression of all pipeline output (1.23 like samtools/bcftools, see GRIDSS below)
-  - htslib=1.23
-  - pip=26.1.2
-  - rsync=3.4.4
-  - bioconda::strobealign=0.17.0
-#  - screen>=4.8
-#  - glpk
+  # bgzip: BGZF compression of all pipeline output. HTSlib 1.24 like samtools/bcftools:
+  # delly 2.8 and MetaBAT2 2.18 are built against 1.24.
+  - htslib=1.24
+  - pip>=26
+  - rsync>=3.4
+  - sra-tools>=3.2
 
-  - bioconda::protal=0.6.0a
-
-  - bioconda::spades=4.3.0
-  - bioconda::augustus=3.5.0
-  # GRIDSS 2.13 requires HTSlib <1.24; keep BCFTools and Samtools on 1.23.
-  - bioconda::bcftools=1.23
-#  - mosdepth>=0.3.4
-#  - bedtools>=2.30
-#  - blas>=1.0
-#  - blast>=2.13.0
+#read processing, mapping, assembly
+  - strobealign=0.20.0
+  - samtools=1.24
+  - bcftools=1.24
   # Hostile 2.0.x requires Bowtie2 2.5.4 exactly.
-  - bioconda::bowtie2=2.5.4
-#  - bwa=0.7.17
-  - bioconda::cd-hit=4.8.1
-#  - wfmash>=0.6
-#  - checkm-genome>=1.2.2
-#  - openmp
-#mate pair related
-#  - besst=2.2
-  - nxtrim=0.4.3
-#  - cxx-compiler
-#  - tensorflow >= 2.1.0, <2.6.0
-#  - pandas <= 1.4.0
-#  - scipy
-#  - cmseq>=1.0.4
-#  - colorama>=0.4.5
-  - bioconda::diamond=2.2.8
-  - porechop=0.2.4
-
-  - flash=1.2.11
-  - hmmer=3.4
-  - kraken2=2.17.1
-  - lambda=3.1.0
-  - metamdbg=1.4
-  - bioconda::megahit>=1.2.9
-  - flye=2.9.6
-#  - metaphlan=3.1.0
-  - minimap2=2.31
+  - hostile>=2.0.2
+  - bowtie2=2.5.4
   - bwa=0.7.19
-  - vsearch=2.31.0
-  - foldseek>=5.53465f0
-  - mmseqs2=18.8cc5c
-#  - motus>=3
+  - minimap2=2.31
+  - flash=1.2.11
+  - nxtrim=0.4.3
+  - porechop=0.2.4
+  - spades=4.3.0
+  - megahit>=1.2.9
+  - flye=2.9.7
+  - metamdbg=1.4
   - mreps=2.6.01
-  - muscle=5.3
+
+#genes, catalogue, functions
+  - pprodigal=1.0.1
+  - augustus=3.5.0
+  - cd-hit=4.8.1
+  - mmseqs2=20.ae60e
+  - diamond=2.2.8
+  - foldseek>=10.941cd33
+  - hmmer=3.4
+  - lambda=3.1.0
+  - vsearch=2.32.0
   - clustalo=1.2.4
 
-  - pprodigal=1.0.1
-#  - metaeuk=6.a5d39d9
-#  - racon>=1.5.0
-  - samtools=1.23
-  - conda-forge::sortmerna=7.0.0
-#  - semibin=1.5.1
-  - trimmomatic=0.41
-#  - unicycler>=0.5.0
-#  - vsearch=2.22
-  - bioconda::hostile>=2.0
+#profiling and binning
+  - kraken2=2.17.2
+  - protal=0.6.0a
+  - motus=4.1.0
+  - sortmerna=8.0.2
+  - metabat2>=2.18
+
+# structural variants (-SVcaller 1; GRIDSS, -SVcaller 2, is not implemented)
+  - delly=2.8.2
+
   # eggnog-mapper v3 is not on Bioconda/PyPI yet: pip-installed from the GitHub release below.
-  # Build needs Cython and the compilers above; v3 runs with DIAMOND 2.2.x (2.1.x needed DIAMOND <2.1).
+  # Its Cython modules are compiled at install time, so the env needs a C compiler and Cython.
+  - c-compiler
   - cython>=3.0
   - biopython>=1.79
   - psutil>=5.7.0
   - xlsxwriter>=1.4.3
   # yoke (per-MAG function tables of MGS.pl): its dependencies come from conda-forge here, so its pip
   # install (installer.sh, --no-deps) cannot replace conda's numpy/pandas
-  - conda-forge::pandas>=2.2.2,<3
-  - conda-forge::scipy>=1.15
-  - conda-forge::matplotlib-base>=3.10.1
-  - conda-forge::statsmodels>=0.14.4
-  - conda-forge::plotnine>=0.14.5
-  - conda-forge::networkx>=3.3
+  - pandas>=2.2.2,<3
+  - scipy>=1.15
+  - matplotlib-base>=3.10.1
+  - statsmodels>=0.14.4
+  - plotnine>=0.14.5
+  - networkx>=3.3
   - pyfastx>=2.3.0
-  - conda-forge::multimethod>=1.12
-  - conda-forge::tqdm>=4.66.5
+  - multimethod>=1.12
+  - tqdm>=4.66.5
   - pip:
     - "eggnog-mapper @ https://github.com/eggnogdb/eggnog-mapper/archive/refs/tags/v3.0.0-beta6.tar.gz"
-  
-  
-# structural variants
-  - bioconda::delly>=1.3.3
-  - bioconda::gridss>=2.13
