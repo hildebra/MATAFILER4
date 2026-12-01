@@ -1,0 +1,112 @@
+use strict;
+use warnings;
+
+# helpers/install/installer.sh downloads the Hostile, CheckM2, MetaPhlAn and mOTUs databases to the
+# locations of the MATAFILER config (hostileDB, checkm2DB, metPhl2_db, motus2_DB), read through
+# helpers/install/configPath.pl, and never into an environment's default location.
+
+use Cwd qw(abs_path);
+use File::Temp qw(tempdir);
+use FindBin qw($Bin);
+use Test::More;
+
+plan skip_all => 'bash is not available' if system('bash', '-c', 'true') != 0;
+
+my $repo = abs_path("$Bin/..");
+$repo =~ s{\\}{/}g;
+my $helper = "$repo/helpers/install/configPath.pl";
+my $installer = "$repo/helpers/install/installer.sh";
+my $root = tempdir(CLEANUP => 1);
+$root =~ s{\\}{/}g;
+
+sub write_file { my ($path, $text) = @_; open my $w, '>', $path or die "$path: $!\n"; print {$w} $text; close $w; }
+
+# a site config as installer.sh creates it from Mods/config.old: DBDir under $MF4DIR, here moved elsewhere
+sub site_config {
+	my ($name, $dbDir, @extra) = @_;
+	my $path = "$root/$name";
+	write_file($path, join '', map { "$_\n" } "MFLRDir\t\$MF4DIR", "DBDir\t$dbDir", "CONDcmd\tmicromamba",
+		"CONDA\teval \"\$([CONDcmd] shell hook -s bash)\"", "CONDAbaseEnv\tMF4", "Rscript\tRscript", @extra);
+	return $path;
+}
+
+sub config_values {
+	my ($config, @keys) = @_;
+	my @out = `perl "$helper" "$config" @keys`;
+	chomp @out;
+	return ($? >> 8, @out);
+}
+
+my $shared = "$root/shared/DBs";
+my $config = site_config('moved.cfg', $shared);
+my ($status, @values) = config_values($config, qw(hostileDB checkm2DB metPhl2_db motus2_DB));
+is($status, 0, 'configPath.pl reads a site config') or diag("@values");
+is_deeply(\@values, ["$shared/hostile/", "$shared/CM2/CheckM2_database/uniref100.KO.1.dmnd",
+	"$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503", "$shared/mOTUs"],
+	'the database keys follow the DBDir of the site config, one line per key, without progress output');
+
+{
+	local $ENV{MF4DIR};
+	delete $ENV{MF4DIR};
+	my $default = site_config('default.cfg', '$MF4DIR/data/DBs/');
+	($status, @values) = config_values($default, 'motus2_DB');
+	is($status, 0, 'a config using $MF4DIR is read before ~/.bashrc exports it') or diag("@values");
+	like($values[0], qr{^\Q$repo\E/+data/DBs/+mOTUs$}, '$MF4DIR defaults to the MATAFILER4 directory');
+}
+
+my $custom = site_config('custom.cfg', $shared, "metPhl2_db\t/big/MetaPhlAn/mpa_vJun23_CHOCOPhlAnSGB_202307",
+	"checkm2DB\t/big/cm2/CheckM2_database/uniref100.KO.2.dmnd\t#comment", 'motus2_DB', "hostileDB\t/big/hostile/ ");
+($status, @values) = config_values($custom, qw(hostileDB checkm2DB metPhl2_db motus2_DB));
+is_deeply(\@values, ['/big/hostile/', '/big/cm2/CheckM2_database/uniref100.KO.2.dmnd',
+	'/big/MetaPhlAn/mpa_vJun23_CHOCOPhlAnSGB_202307', ''],
+	'site config entries override the bundled database paths; an empty entry stays empty; trailing blanks are dropped');
+
+# installer.sh's own function, run with bash
+open my $fh, '<', $installer or die "Cannot read $installer: $!\n";
+my $source = do { local $/; <$fh> };
+close $fh;
+my $functions = '';
+for my $name (qw(die read_database_locations)) {
+	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
+	$functions .= $1;
+}
+my $script = "$root/locations.sh";
+write_file($script, join "\n", 'set -Eeuo pipefail', "INSTdir='$repo/helpers/install'", $functions,
+	'read_database_locations "$1"',
+	'for v in HOSTILE_DB CM2_DIAMOND_DB CM2DB METAPHLAN_DB MP4DB METAPHLAN_DB_INDEX MOTUSDB; do printf "%s=%s\n" "$v" "${!v}"; done', '');
+
+sub locations {
+	my ($cfg) = @_;
+	my $out = `bash "$script" "$cfg" 2>&1`;
+	my %loc = map { /^(\w+)=(.*)$/ ? ($1 => $2) : () } split /\n/, $out;
+	return ($? >> 8, $out, %loc);
+}
+
+my ($rc, $out, %loc) = locations($config);
+is($rc, 0, 'read_database_locations reads config.txt') or diag($out);
+is_deeply(\%loc, {
+	HOSTILE_DB => "$shared/hostile",
+	CM2_DIAMOND_DB => "$shared/CM2/CheckM2_database/uniref100.KO.1.dmnd",
+	CM2DB => "$shared/CM2",
+	METAPHLAN_DB => "$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503",
+	MP4DB => "$shared/MP4",
+	METAPHLAN_DB_INDEX => 'mpa_vJan25_CHOCOPhlAnSGB_202503',
+	MOTUSDB => "$shared/mOTUs",
+}, 'download directories, MetaPhlAn --db_dir/--index and the CheckM2 --download path come from the config');
+
+($rc, $out, %loc) = locations($custom);
+is($loc{MP4DB}, '/big/MetaPhlAn', 'a configured MetaPhlAn database gives its --db_dir');
+is($loc{METAPHLAN_DB_INDEX}, 'mpa_vJun23_CHOCOPhlAnSGB_202307', 'and its --index');
+is($loc{CM2DB}, '/big/cm2', 'CheckM2 is downloaded to the directory that holds CheckM2_database/');
+is($loc{MOTUSDB}, '', 'an unset mOTUs location stays empty, so nothing is downloaded');
+
+my $odd = site_config('odd.cfg', $shared, "checkm2DB\t/big/uniref100.KO.1.dmnd", "metPhl2_db\tmpa_only");
+($rc, $out, %loc) = locations($odd);
+is($loc{CM2DB}, '', 'a CheckM2 file outside a CheckM2_database directory gives no download directory');
+is($loc{MP4DB}, '', 'a MetaPhlAn entry without a directory gives no --db_dir');
+
+($rc, $out) = locations("$root/missing.cfg");
+isnt($rc, 0, 'an unreadable config stops the installer');
+like($out, qr/Cannot read the database locations from \Q$root\E\/missing\.cfg/, 'and says which config');
+
+done_testing();

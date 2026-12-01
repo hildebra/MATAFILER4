@@ -266,7 +266,10 @@ sub createConsSNPandSVs;
 #4.2.2: 01.12.26: smaller installation: CPU builds of PyTorch/TensorFlow in MF4semibin, MF4checkm2 and
 #       MF4scgbinner (only GenomeFace runs on a GPU); MF4genomeface only with installer.sh --with-genomeface;
 #       the package cache is trimmed after each environment.
-my $MATFILER_ver = "4.2.2";
+#4.2.3: 01.12.26: installer.sh downloads the Hostile, CheckM2, MetaPhlAn and mOTUs databases to the config.txt
+#       locations (hostileDB, checkm2DB, metPhl2_db, motus2_DB) instead of $MF4DIR/data/DBs; MetaPhlAn and
+#       mOTUs always get the configured database (an unset one stops the run instead of using the environment's).
+my $MATFILER_ver = "4.2.3";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -7718,8 +7721,11 @@ sub mOTU2Mapping{
 	my $m2Bin = getProgPaths("motus2");#"python "."$m2Glb/$m2sub/motus";
 
 	my $stone = $finOutD."$smp.Motu2.sto";
-	my $DBstr = ""; $DBstr = "-db $DBdir " unless ($DBdir eq "");
 	if (!$MFopt{DoMOTU2} ||  -e $stone){return;}
+	# always the configured database: without -db, mOTUs uses (or fetches) one inside its environment
+	die "ERROR:: motus2_DB (the directory holding db_mOTU/) is not set in the MATAFILER config; "
+		. "helpers/install/installer.sh downloads the mOTUs database there\n" if ($DBdir eq "");
+	my $DBstr = "-db $DBdir ";
 	my $pairs = libraryPairs($libraries);
 	my @car1 = map { $_->{files}{r1} } @{$pairs};
 	my @car2 = map { $_->{files}{r2} } @{$pairs};
@@ -9674,12 +9680,12 @@ sub metphlanMapping{
 	my $mpDB = getProgPaths("metPhl2_db",0);#metaphlan2/db_v20/mpa_v20_m200
 	my $metPhl2Merge = getProgPaths("metPhl2Merge");#"/g/bork3/home/hildebra/bin/metaphlan2/utils/merge_metaphlan_tables.py";
 	
-	#split metaphlan DB path for v3
-	$mpDB =~ m/^(.*)\/([^\/]+)$/;
-	my $mpDB1 = $1."/";my $mpDB2 = $2;
-	
 	my $stone = $finOutD."$smp.MP2.sto";
 	if (!$MFopt{DoMetaPhlan} ||  -e $stone){return;}
+	#split metaphlan DB path for v3: always the configured database, never MetaPhlAn's default inside its environment
+	die "ERROR:: metPhl2_db (<database dir>/<index>) is not set in the MATAFILER config; "
+		. "helpers/install/installer.sh downloads the MetaPhlAn database there\n" unless ($mpDB =~ m/^(.*)\/([^\/]+)$/);
+	my $mpDB1 = $1."/";my $mpDB2 = $2;
 	my $pairs = libraryPairs($libraries);
 	my @car1 = map { $_->{files}{r1} } @{$pairs};
 	my @car2 = map { $_->{files}{r2} } @{$pairs};

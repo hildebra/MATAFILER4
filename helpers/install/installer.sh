@@ -106,7 +106,6 @@ command -v git >/dev/null 2>&1 || die "git could not be found in PATH."
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 MFdir="$(realpath -s -- "$SCRIPT_DIR/../..")"
 INSTdir="$MFdir/helpers/install"
-DBdir="$MFdir/data/DBs"
 INSTALL_MARKER="$INSTdir/runningInstall.sto"
 
 # shellcheck disable=SC2329  # Invoked by the EXIT trap.
@@ -343,6 +342,42 @@ ensure_optional_environment() {
 	return 0
 }
 
+# The databases go where the pipeline looks for them: the config keys hostileDB, checkm2DB, metPhl2_db
+# and motus2_DB, read from the MATAFILER config (by default under DBDir). Never inside an environment.
+# Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory), METAPHLAN_DB, MP4DB and
+# METAPHLAN_DB_INDEX (--db_dir and --index), MOTUSDB. A key that is not set leaves its variables empty.
+read_database_locations() {
+	local config=$1 output
+	local -a values
+	command -v perl >/dev/null 2>&1 || die "perl could not be found in PATH."
+	output="$(perl "$INSTdir/configPath.pl" "$config" hostileDB checkm2DB metPhl2_db motus2_DB)" \
+		|| die "Cannot read the database locations from $config. Check its paths (e.g. DBDir) and rerun the installer."
+	mapfile -t values <<<"$output"
+	HOSTILE_DB="${values[0]:-}"
+	CM2_DIAMOND_DB="${values[1]:-}"
+	METAPHLAN_DB="${values[2]:-}"
+	MOTUSDB="${values[3]:-}"
+	HOSTILE_DB="${HOSTILE_DB%/}"
+	METAPHLAN_DB="${METAPHLAN_DB%/}"
+	MOTUSDB="${MOTUSDB%/}" # the directory that holds db_mOTU/
+	# MATAF4.pl splits metPhl2_db into MetaPhlAn's --db_dir and --index
+	MP4DB=""
+	METAPHLAN_DB_INDEX=""
+	if [[ "$METAPHLAN_DB" == */?* ]]; then
+		MP4DB="${METAPHLAN_DB%/*}"
+		METAPHLAN_DB_INDEX="${METAPHLAN_DB##*/}"
+	fi
+	# "checkm2 database --download --path DIR" writes DIR/CheckM2_database/<name>.dmnd
+	CM2DB=""
+	if [[ "$CM2_DIAMOND_DB" =~ ^(.+)/CheckM2_database/[^/]+$ ]]; then
+		CM2DB="${BASH_REMATCH[1]}"
+	fi
+}
+
+skip_database() {
+	echo "WARNING: $2 is not set in config.txt; the $1 database is not installed." >&2
+}
+
 database_current() {
 	local marker=$1
 	local expected=$2
@@ -452,7 +487,7 @@ echo "Using micromamba version: $("$MAMBA_E" --version)"
 
 rm -f -- "$INSTdir/progsChecked.sto"
 touch -- "$INSTALL_MARKER"
-mkdir -p -- "$MFdir/gits" "$DBdir"
+mkdir -p -- "$MFdir/gits"
 
 if [[ -L "$MFdir/config.txt" && ! -e "$MFdir/config.txt" ]]; then
 	die "$MFdir/config.txt is a broken symbolic link; repair or remove it before rerunning the installer."
@@ -478,6 +513,11 @@ if ! find_in_bashrc "##------------> MF4 ADDED"; then
 	echo "Added MATAFILER4 paths to ~/.bashrc"
 fi
 
+# before any environment is built, so that a config the pipeline cannot read stops the installer early
+read_database_locations "$MFdir/config.txt"
+echo "Databases go where config.txt puts them: Hostile ${HOSTILE_DB:-(not set)}, CheckM2 ${CM2_DIAMOND_DB:-(not set)}," \
+	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}"
+
 handle_legacy_environments
 if ((CLEAN_INSTALL)); then
 	echo "Clean installation: removing the MATAFILER4 environments to create them again (databases are kept)"
@@ -501,10 +541,12 @@ ensure_eggnog_mapper
 report_newest_eggnog_mapper
 ensure_yoke
 
-if "$MAMBA_E" run -n MF4 hostile --help >/dev/null 2>&1; then
-	echo "Installing/updating the Hostile human reference database"
-	if ! ensure_writable_directory "$DBdir/hostile" || ! retry_command "Hostile database download" 5 15 \
-		env HOSTILE_CACHE_DIR="$DBdir/hostile" \
+if [[ -z "$HOSTILE_DB" ]]; then
+	skip_database Hostile hostileDB
+elif "$MAMBA_E" run -n MF4 hostile --help >/dev/null 2>&1; then
+	echo "Installing/updating the Hostile human reference database in $HOSTILE_DB"
+	if ! ensure_writable_directory "$HOSTILE_DB" || ! retry_command "Hostile database download" 5 15 \
+		env HOSTILE_CACHE_DIR="$HOSTILE_DB" \
 		"$MAMBA_E" run -n MF4 hostile index fetch --name human-t2t-hla; then
 		echo "WARNING: Hostile database installation failed; continuing without updating it." >&2
 	fi
@@ -543,38 +585,45 @@ ensure_environment MF4checkm2 "$INSTdir/checkm2.yml"
 # database versions follow the tool versions the definitions pin
 CHECKM2_VERSION="$(yml_pin "$INSTdir/checkm2.yml" checkm2)"
 METAPHLAN_VERSION="$(yml_pin "$INSTdir/checkm2.yml" metaphlan)"
-METAPHLAN_DB_INDEX="mpa_vJan25_CHOCOPhlAnSGB_202503"
 MOTUS_VERSION="$(yml_pin "$INSTdir/MF4.yml" motus)"
 MOTUS_DB_VERSION="4.1"
 [[ -n "$CHECKM2_VERSION" && -n "$METAPHLAN_VERSION" && -n "$MOTUS_VERSION" ]] \
 	|| die "CheckM2, MetaPhlAn or mOTUs is not pinned in checkm2.yml/MF4.yml."
-CM2DB="$DBdir/CM2"
-MP4DB="$DBdir/MP4"
-MOTUSDB="$DBdir/mOTUs"
-CM2_DIAMOND_DB="$CM2DB/CheckM2_database/uniref100.KO.1.dmnd"
-CM2_MARKER="$CM2DB/.mf4-checkm2-version"
+CM2_MARKER="${CM2_DIAMOND_DB%/*}/.mf4-checkm2-version"
 MP4_MARKER="$MP4DB/.mf4-metaphlan-version"
 MOTUS_MARKER="$MOTUSDB/.mf4-motus-version"
 MOTUS_VERSION_FILE="$MOTUSDB/db_mOTU/mOTUsv${MOTUS_DB_VERSION}.versions"
 
-if ! database_current "$CM2_MARKER" "$CHECKM2_VERSION"; then
+if [[ -z "$CM2_DIAMOND_DB" ]]; then
+	skip_database CheckM2 checkm2DB
+elif ! database_current "$CM2_MARKER" "$CHECKM2_VERSION"; then
 	if ((REFRESH_DATABASES == 0)) && [[ -f "$CM2_DIAMOND_DB" ]] && \
 		"$MAMBA_E" run -n MF4checkm2 checkm2 database --setdblocation "$CM2_DIAMOND_DB"; then
 		echo "Using existing CheckM2 database at $CM2_DIAMOND_DB"
 		printf '%s\n' "$CHECKM2_VERSION" > "$CM2_MARKER"
+	elif [[ -z "$CM2DB" ]]; then
+		echo "WARNING: checkm2DB in config.txt ($CM2_DIAMOND_DB) is not in a CheckM2_database directory," \
+			"where 'checkm2 database --download' puts it; download the CheckM2 database there yourself." >&2
 	else
-		echo "Installing CheckM2 $CHECKM2_VERSION database"
+		echo "Installing CheckM2 $CHECKM2_VERSION database in $CM2DB"
 		if ensure_writable_directory "$CM2DB" && retry_command "CheckM2 database download" 5 15 \
 			"$MAMBA_E" run -n MF4checkm2 checkm2 database --download --path "$CM2DB"; then
-			printf '%s\n' "$CHECKM2_VERSION" > "$CM2_MARKER"
+			if [[ -f "$CM2_DIAMOND_DB" ]]; then
+				printf '%s\n' "$CHECKM2_VERSION" > "$CM2_MARKER"
+			else
+				echo "WARNING: the CheckM2 download did not create $CM2_DIAMOND_DB (checkm2DB in config.txt);" \
+					"check the file name in ${CM2_DIAMOND_DB%/*}/ and set checkm2DB to it." >&2
+			fi
 		else
 			echo "WARNING: CheckM2 database installation failed; continuing without updating it." >&2
 		fi
 	fi
 fi
 
-if ! database_current "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"; then
-	echo "Installing MetaPhlAn $METAPHLAN_VERSION database"
+if [[ -z "$MP4DB" ]]; then
+	skip_database MetaPhlAn metPhl2_db
+elif ! database_current "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"; then
+	echo "Installing MetaPhlAn $METAPHLAN_VERSION database $METAPHLAN_DB_INDEX in $MP4DB"
 	if ensure_writable_directory "$MP4DB" && retry_command "MetaPhlAn database download" 5 15 \
 		"$MAMBA_E" run -n MF4checkm2 metaphlan --install --db_dir "$MP4DB" --index "$METAPHLAN_DB_INDEX"; then
 		printf '%s\n' "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX" > "$MP4_MARKER"
@@ -586,13 +635,14 @@ if ! database_current "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"; th
 	fi
 fi
 
-
-if ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
+if [[ -z "$MOTUSDB" ]]; then
+	skip_database mOTUs motus2_DB
+elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 	if ((REFRESH_DATABASES == 0)) && [[ -f "$MOTUS_VERSION_FILE" ]]; then
 		echo "Using existing mOTUs $MOTUS_DB_VERSION database at $MOTUSDB"
 		printf '%s\n' "$MOTUS_VERSION:$MOTUS_DB_VERSION" > "$MOTUS_MARKER"
 	else
-		echo "Installing mOTUs $MOTUS_VERSION database $MOTUS_DB_VERSION"
+		echo "Installing mOTUs $MOTUS_VERSION database $MOTUS_DB_VERSION in $MOTUSDB"
 		motus_download=("$MAMBA_E" run -n MF4 motus downloadMGDB -db "$MOTUSDB")
 		if [[ -d "$MOTUSDB/db_mOTU" ]]; then
 			motus_download+=(-f)

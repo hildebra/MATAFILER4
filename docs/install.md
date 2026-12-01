@@ -218,15 +218,29 @@ warning and continues; rerun it later to install or update GenomeFace.
 
 6. Clones a pinned `extract_gtdb_mg` revision into `gits/XGTDB/` if missing and
    verifies existing checkouts before use.
-7. Downloads selected databases where possible, including:
-   - the `hostile` human reference index `human-t2t-hla`, if `hostile` is available
-   - the CheckM2 database
-   - the MetaPhlAn database
-   - the mOTUs marker-gene database
+7. Downloads selected databases where possible, to the locations `config.txt` gives
+   for them (the same config keys the pipeline reads, by default under `DBDir`):
+
+| Database | Config key (default) | Downloaded with |
+|---|---|---|
+| `hostile` human reference index `human-t2t-hla`, if `hostile` is available | `hostileDB` (`[DBDir]/hostile/`) | `HOSTILE_CACHE_DIR=<hostileDB> hostile index fetch` |
+| CheckM2 | `checkm2DB` (`[DBDir]/CM2/CheckM2_database/uniref100.KO.1.dmnd`) | `checkm2 database --download --path <directory holding CheckM2_database/>` |
+| MetaPhlAn | `metPhl2_db` (`[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503`) | `metaphlan --install --db_dir <directory> --index <last path element>` |
+| mOTUs marker genes | `motus2_DB` (`[DBDir]/mOTUs`, the directory holding `db_mOTU/`) | `motus downloadMGDB -db <motus2_DB>` |
+
+   The installer never lets MetaPhlAn or mOTUs install a database into their environment,
+   and `MATAF4.pl` always passes the configured database to them (`--db_dir`/`--index`,
+   `-db`), so a profile never falls back to, or downloads into, an environment. To keep
+   the databases elsewhere, for example on shared project storage, set `DBDir` or the
+   individual keys in `config.txt` before running the installer. A key set to nothing
+   skips that download (with a warning); `MATAF4.pl` then stops when that profiler is
+   requested. The installer reads the paths with `helpers/install/configPath.pl`
+   before it builds any environment and stops if `config.txt` cannot be read.
 
 CheckM2 1.1 needs its version-3 DIAMOND database: an existing database from CheckM2 1.0
 fails CheckM2's checksum check, and the installer downloads the new one to the same
-place (`DBDir/CM2/CheckM2_database/uniref100.KO.1.dmnd`).
+place (`checkm2DB`). The installer can download CheckM2 only to a `checkm2DB` inside a
+`CheckM2_database/` directory, which is where `checkm2 database --download` puts it.
 
 Successful CheckM2, MetaPhlAn, and mOTUs downloads receive version marker files.
 Missing or mismatched markers cause the installer to try the database setup again;
@@ -332,24 +346,27 @@ will try again. For a MetaPhlAn permission warning, inspect both Unix mode bits 
 any HPC filesystem ACL:
 
 ```bash
-ls -ld /path/to/MATAFILER4/data/DBs/MP4
-getfacl /path/to/MATAFILER4/data/DBs/MP4  # if getfacl is available
+ls -ld /path/to/DBDir/MP4
+getfacl /path/to/DBDir/MP4  # if getfacl is available
 ```
 
-If you own the directory, `chmod u+rwx /path/to/MATAFILER4/data/DBs/MP4` is normally
-sufficient. Otherwise use a database location you own or ask the directory owner or
-cluster administrator to grant access.
+If you own the directory, `chmod u+rwx /path/to/DBDir/MP4` is normally
+sufficient. Otherwise use a database location you own (set it in `config.txt`) or ask
+the directory owner or cluster administrator to grant access.
 
-Activate the relevant environment and retry manually:
+Activate the relevant environment and retry manually, with the locations of your
+`config.txt` (here the defaults under `DBDir`). Always give the database directory:
+without `--db_dir` or `-db`, MetaPhlAn and mOTUs install their database inside the
+environment, usually in your home directory.
 
 ```bash
 micromamba activate MF4checkm2
-checkm2 database --download --path /path/to/MATAFILER4/data/DBs/CM2/
-metaphlan --install --db_dir /path/to/MATAFILER4/data/DBs/MP4/ \
+checkm2 database --download --path /path/to/DBDir/CM2/
+metaphlan --install --db_dir /path/to/DBDir/MP4/ \
   --index mpa_vJan25_CHOCOPhlAnSGB_202503
 
 micromamba activate MF4
-motus downloadMGDB -db /path/to/MATAFILER4/data/DBs/mOTUs/
+motus downloadMGDB -db /path/to/DBDir/mOTUs/
 ```
 
 See the [profiling tutorial](profiling_tutorial.md) for the matching `config_DB` entries.

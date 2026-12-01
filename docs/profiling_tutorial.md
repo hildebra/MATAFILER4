@@ -46,14 +46,17 @@ and [mOTUs releases](https://github.com/motu-tool/mOTUs/releases) when updating
 the pins later.
 
 The installer downloads the MetaPhlAn and mOTUs databases on a best-effort
-basis. A network or permission failure leaves the version marker absent, so a
-later installer run retries it. To force both downloads again:
+basis, to the `metPhl2_db` and `motus2_DB` locations of `config.txt` (by
+default under `DBDir`, see the entries below), never into an environment. A
+network or permission failure leaves the version marker absent, so a later
+installer run retries it. To force both downloads again:
 
 ```bash
 bash helpers/install/installer.sh --refresh-databases
 ```
 
-Equivalent manual database commands are:
+Equivalent manual database commands are below. Always give the database
+directory; without it, both tools install their database inside the environment:
 
 ```bash
 micromamba run -n MF4checkm2 metaphlan --install \

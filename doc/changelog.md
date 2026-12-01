@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-01 — MATAF4 4.2.3: databases go to the config.txt locations
+
+- **Problem:** `installer.sh` downloaded the Hostile, CheckM2, MetaPhlAn and mOTUs databases to `$MF4DIR/data/DBs` (and created that directory) whatever `config.txt` said: a site that moved `DBDir` or a single database key to larger storage still got the databases in the MATAFILER4 directory, often in a small home directory, and the pipeline then looked elsewhere. The MetaPhlAn index name was repeated in the installer. `MATAF4.pl` ran mOTUs without `-db` when `motus2_DB` was empty, so mOTUs used, or installed, a database inside its environment.
+- **Installer:**
+  - Reads the locations from `config.txt` through the new `helpers/install/configPath.pl` (`getProgPaths`, so the site config wins over `Mods/config_DBs.txt` and `[DBDir]`/`$MF4DIR` are expanded as in the pipeline): `hostileDB`, `checkm2DB` (downloaded to the directory that holds `CheckM2_database/`), `metPhl2_db` (MetaPhlAn `--db_dir` and `--index`), `motus2_DB`. It prints them, and stops before building any environment if `config.txt` cannot be read.
+  - A key set to nothing skips that download with a warning. A `checkm2DB` outside a `CheckM2_database/` directory is used if present, but not downloaded; a CheckM2 download that does not produce the configured file is reported.
+  - The CheckM2 version marker sits next to the configured `.dmnd` (unchanged for the default layout).
+- **MATAF4.pl:** MetaPhlAn and mOTUs always get the configured database; an unset `metPhl2_db` or `motus2_DB` stops the run with a message instead of falling back to the environment.
+- Docs: `docs/install.md` (table of database keys and download commands; manual commands with explicit database directories), `docs/profiling_tutorial.md`, config comments.
+- Tests: new `t/installer_database_paths.t` (config values follow `DBDir` and site overrides, `$MF4DIR` before `~/.bashrc` is read, empty keys, MetaPhlAn/CheckM2 download directories, unreadable config); `t/decisions_2026_09_25.t` no longer matches the installer's source text for the CheckM2 directory.
+
 ## 2026-12-01 — MATAF4 4.2.2: smaller installation (CPU builds, GenomeFace on request, cache trimmed per environment)
 
 - **Problem:** the 4.2.0 environments filled a home directory with 65 GB available. On a node with a GPU driver, micromamba picks the CUDA builds of PyTorch (`MF4semibin`, 4.1 GB download) and TensorFlow (`MF4checkm2`, 3.7 GB), with cuDNN, cuBLAS, NCCL and the other CUDA 12 libraries. `MF4scgbinner` pip-installed the CUDA 11.8 wheels of PyTorch, torchvision and torchaudio (7.2 GB installed). `MF4genomeface` (8.8 GB: the GenomeFace package itself is 2.8 GB, plus CUDA 11.7, cuDNN, TensorFlow and RAPIDS) was always installed. The package cache kept every tarball and the packages of rebuilt environments until the end of `--clean`, which a full disk never reached. Only GenomeFace runs on a GPU (`runBinners.pl`); MATAFILER runs SemiBin2, CheckM2 and SCGBinner on CPU nodes.
