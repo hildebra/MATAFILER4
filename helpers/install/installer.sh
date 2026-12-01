@@ -7,6 +7,7 @@ ulimit -c 0 || true
 REMOVE_LEGACY_ENVS=0
 CLEAN_INSTALL=0
 REFRESH_DATABASES=0
+WITH_GENOMEFACE=0
 INSTALL_MARKER=""
 
 usage() {
@@ -16,9 +17,12 @@ Usage: installer.sh [options]
 Options:
   --clean               Clean installation: remove the obsolete environments (as
                         --remove-legacy-envs), remove all MATAFILER4 environments and create
-                        them again, then run micromamba clean: unused packages and tarballs in
-                        the package cache, and *.mamba_trash files in environments. Databases
-                        are kept.
+                        them again, then run micromamba clean --all (which also clears the
+                        index cache). Databases are kept. MF4genomeface is removed and created again only
+                        with --with-genomeface.
+  --with-genomeface     Install or update the optional MF4genomeface environment (GenomeFace,
+                        -Binner 4; about 9 GB, runs on a GPU node). Without this option it is
+                        not installed, and an existing one is left as it is.
   --remove-legacy-envs  Remove obsolete environments of earlier installers: MG-TK's MGTK*,
                         MATAFILER3's MFF, and MF4binners, MF4motus and MF4_R (merged into MF4
                         and MF4checkm2 in MATAFILER4 4.2.0).
@@ -79,6 +83,7 @@ while (($#)); do
 		--remove-legacy-envs) REMOVE_LEGACY_ENVS=1 ;;
 		--clean) CLEAN_INSTALL=1; REMOVE_LEGACY_ENVS=1 ;;
 		--refresh-databases) REFRESH_DATABASES=1 ;;
+		--with-genomeface) WITH_GENOMEFACE=1 ;;
 		-h|--help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
 	esac
@@ -149,6 +154,14 @@ env_prefix() {
 	"$MAMBA_E" run -n "$1" sh -c 'printf "%s\n" "$CONDA_PREFIX"'
 }
 
+# After each environment: micromamba keeps every downloaded tarball next to its unpacked package, and
+# packages of rebuilt environments stay in the cache. Both can fill a small home directory before the
+# last environment is built. The index cache is kept, so the next solve needs no new repodata download.
+trim_package_cache() {
+	"$MAMBA_E" clean --packages --tarballs --trash --yes >/dev/null 2>&1 \
+		|| echo "WARNING: micromamba clean failed; the package cache was not trimmed." >&2
+}
+
 # An environment records the checksum of the definition it was built from. When the definition
 # changes, the environment is rebuilt: an in-place update never removes packages a definition dropped.
 DEFINITION_STAMP=".mf4-definition.sha256"
@@ -183,8 +196,10 @@ ensure_environment() {
 		rm -f -- "$log"
 		prefix="$(env_prefix "$name")" && printf '%s\n' "$checksum" > "$prefix/$DEFINITION_STAMP" \
 			|| echo "WARNING: could not record the definition checksum of $name; the next run rebuilds it." >&2
+		trim_package_cache
 	else
 		local status=$?
+		trim_package_cache
 		echo "ERROR: micromamba $action failed for $name (exit $status). Last lines of the log:" >&2
 		tail -n 15 -- "$log" >&2
 		echo "Full log: $log" >&2
@@ -263,14 +278,31 @@ handle_legacy_environments() {
 	done
 }
 
-# --clean: remove the environments of the current definitions, so they are created from scratch
+# Environments installed only on request: --with-genomeface
+OPTIONAL_GPU_ENVS=(MF4genomeface)
+
+is_optional_gpu_environment() {
+	local name=$1 optional
+	for optional in "${OPTIONAL_GPU_ENVS[@]}"; do
+		[[ "$optional" == "$name" ]] && return 0
+	done
+	return 1
+}
+
+# --clean: remove the environments of the current definitions, so they are created from scratch.
+# MF4genomeface only with --with-genomeface, which creates it again.
 remove_defined_environments() {
 	local name listing
 	listing="$(env_list)" || die "Unable to list micromamba environments."
 	while read -r name; do
-		if [[ -n "$name" ]] && env_exists "$name" "$listing"; then
-			remove_environment "$name" MATAFILER4
+		if [[ -z "$name" ]] || ! env_exists "$name" "$listing"; then
+			continue
 		fi
+		if is_optional_gpu_environment "$name" && ((WITH_GENOMEFACE == 0)); then
+			echo "Keeping $name: it is removed and created again only with --with-genomeface."
+			continue
+		fi
+		remove_environment "$name" MATAFILER4
 	done < <(defined_environments)
 }
 
@@ -280,6 +312,21 @@ clean_package_cache() {
 	echo "Removing unused packages and tarballs from micromamba's package cache, and *.mamba_trash files"
 	"$MAMBA_E" clean --all --trash --yes >/dev/null \
 		|| echo "WARNING: micromamba clean failed; the environments themselves are installed." >&2
+}
+
+# GenomeFace (-Binner 4) needs a GPU and about 9 GB (its own package, CUDA 11.7, cuDNN, TensorFlow,
+# RAPIDS): installed and updated only with --with-genomeface.
+ensure_genomeface_environment() {
+	local name=MF4genomeface
+	if ((WITH_GENOMEFACE)); then
+		ensure_optional_environment "$name" "$INSTdir/MF4genomeface.yml"
+	elif env_exists "$name"; then
+		echo "Leaving $name as it is: update it with --with-genomeface, or free its ~9 GB with:" \
+			"$MAMBA_E env remove -n $name"
+	else
+		echo "Skipping the optional $name environment (GenomeFace, -Binner 4, ~9 GB, GPU);" \
+			"install it with --with-genomeface."
+	fi
 }
 
 # An optional environment is updated in place, never removed first: its packages may be unavailable
@@ -483,8 +530,11 @@ fi
 
 ensure_environment MF4gtdbtk "$INSTdir/GTDBTK.yml"
 ensure_environment MF4semibin "$INSTdir/SemiBin.yml"
-ensure_optional_environment MF4genomeface "$INSTdir/MF4genomeface.yml"
+ensure_genomeface_environment
 ensure_environment MF4scgbinner "$INSTdir/SCGBinner.yml"
+# SCGBinner's PyTorch is the pip wheel in SCGBinner.yml, not a conda dependency
+"$MAMBA_E" run -n MF4scgbinner python -m pip show torch >/dev/null 2>&1 \
+	|| die "PyTorch is missing from MF4scgbinner. Check the pip section of $INSTdir/SCGBinner.yml and rerun the installer."
 ensure_environment MF4checkm2 "$INSTdir/checkm2.yml"
 # MATAFILER's R scripts run in MF4checkm2 (secScripts/R_scripts/)
 "$MAMBA_E" run -n MF4checkm2 Rscript --vanilla -e \

@@ -3,12 +3,12 @@ channels:
   - conda-forge
   - bioconda
 # SCGBinner pins Python 3.9, numpy 1.19 and pandas 1.4, so it cannot share an environment with SemiBin.
-# Bioconda's package has no PyTorch: the CUDA 11.8 wheels below are SCGBinner's documented GPU setup.
+# Bioconda's package has no PyTorch. MATAFILER runs SCGBinner on CPU nodes, so this is the CPU wheel
+# (about 0.2 GB; the CUDA 11.8 wheel of SCGBinner's README is 2.3 GB and makes the environment 7 GB).
+# SCGBinner imports only torch, not torchvision or torchaudio.
 dependencies:
   - scgbinner=1.0.5
   - pip
   - pip:
-    - --index-url https://download.pytorch.org/whl/cu118
+    - --index-url https://download.pytorch.org/whl/cpu
     - torch==2.0.0
-    - torchvision==0.15.1
-    - torchaudio==2.0.1

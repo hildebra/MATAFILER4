@@ -44,6 +44,22 @@ bash helpers/install/installer.sh
 
 The first installation can take a long time because several environments and databases are created or downloaded.
 
+The environments need about 12 GB, plus the package cache while they are built (see [Disk space](#disk-space)). The GPU binner GenomeFace (`-Binner 4`) needs another 9 GB and is installed only on request:
+
+```bash
+bash helpers/install/installer.sh --with-genomeface
+```
+
+### Disk space
+
+micromamba keeps the environments and its package cache in your home directory by default (`~/micromamba/`), which is often small on HPC systems.
+
+- **Package cache:** after each environment, the installer removes the downloaded tarballs, the packages no environment uses any more, and `*.mamba_trash` files (`micromamba clean --packages --tarballs --trash`). The index cache stays, so the next environment needs no new channel index download. Packages are hard-linked from the cache into the environments, so the cache costs little beyond that.
+- **CPU builds:** `MF4semibin`, `MF4checkm2` and `MF4scgbinner` use CPU builds of PyTorch and TensorFlow, as MATAFILER runs SemiBin2, CheckM2 and SCGBinner on CPU nodes. Without these pins, an installation on a node with a GPU driver would get the CUDA builds (about 7 GB more for SemiBin2 and CheckM2, and 6 GB more for SCGBinner's PyTorch wheel).
+- **GenomeFace:** `MF4genomeface` (about 9 GB: the GenomeFace package itself, CUDA 11.7, cuDNN, TensorFlow and RAPIDS) is installed and updated only with `--with-genomeface`. An existing `MF4genomeface` is otherwise left as it is; remove it with `micromamba env remove -n MF4genomeface` if you do not use `-Binner 4`.
+- **Elsewhere:** if your home directory is too small, put micromamba's root prefix on a larger file system before installing (`MAMBA_ROOT_PREFIX`, or the `root_prefix` and `pkgs_dirs` settings in `~/.mambarc`). Keep the package cache on the same file system as the environments, otherwise packages are copied instead of hard-linked.
+- **Measuring:** `du -sh ~/micromamba/envs/*` counts a hard-linked file only for the first environment it visits, so later environments look smaller than they are. `du -sh ~/micromamba/envs ~/micromamba/pkgs` gives the real total.
+
 ### Clean installation
 
 To start from fresh environments, for example when updating an older installation:
@@ -55,8 +71,8 @@ bash helpers/install/installer.sh --clean
 `--clean`:
 
 1. Removes the obsolete environments of earlier installers (as `--remove-legacy-envs`, below).
-2. Removes all MATAFILER4 environments (the `name:` of each `helpers/install/*.yml`) and creates them again.
-3. When all environments are built, runs `micromamba clean --all --trash`. This removes, from micromamba's package cache, the packages no environment uses (also those of the removed environments), the downloaded tarballs and the index cache. It also removes the `*.mamba_trash` files that updates leave inside environments.
+2. Removes all MATAFILER4 environments (the `name:` of each `helpers/install/*.yml`) and creates them again. `MF4genomeface` is removed and created again only with `--with-genomeface`.
+3. When all environments are built, runs `micromamba clean --all --trash`. This removes, from micromamba's package cache, the packages no environment uses (also those of the removed environments), the downloaded tarballs and the index cache. It also removes the `*.mamba_trash` files that updates leave inside environments. (Without `--clean`, the installer does the same after each environment, but keeps the index cache.)
 
 Databases (`DBDir`), `config.txt` and `~/.bashrc` are not touched; add `--refresh-databases` to download the databases again.
 
@@ -130,9 +146,9 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 | `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts |
 | `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
 | `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
-| `MF4semibin` | SemiBin2 |
-| `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with PyTorch CUDA 11.8 wheels) |
-| `MF4genomeface` | Optional GenomeFace functionality; uses an external NERSC package channel |
+| `MF4semibin` | SemiBin2 (CPU build of PyTorch) |
+| `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with the CPU wheel of PyTorch 2.0.0) |
+| `MF4genomeface` | Optional, only with `--with-genomeface`: GenomeFace (GPU); uses an external NERSC package channel |
 
 Each environment records the checksum of the `.yml` it was built from
 (`.mf4-definition.sha256` in the environment directory). When the `.yml` changed, the
@@ -195,9 +211,10 @@ micromamba run -n MF4 yoke --version
 yoke's module scores run `rtk module`; `MGS.pl` points that at MATAFILER's own
 `bin/rtk2`, so no separate rtk is needed.
 
-`MF4genomeface` is best-effort because its package metadata is hosted outside
-conda-forge and Bioconda. If that external channel is unavailable, the installer
-prints a warning and continues; rerun it later to install or update GenomeFace.
+`MF4genomeface` is installed or updated only with `--with-genomeface`. It is
+best-effort because its package metadata is hosted outside conda-forge and
+Bioconda. If that external channel is unavailable, the installer prints a
+warning and continues; rerun it later to install or update GenomeFace.
 
 6. Clones a pinned `extract_gtdb_mg` revision into `gits/XGTDB/` if missing and
    verifies existing checkouts before use.

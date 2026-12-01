@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-01 — MATAF4 4.2.2: smaller installation (CPU builds, GenomeFace on request, cache trimmed per environment)
+
+- **Problem:** the 4.2.0 environments filled a home directory with 65 GB available. On a node with a GPU driver, micromamba picks the CUDA builds of PyTorch (`MF4semibin`, 4.1 GB download) and TensorFlow (`MF4checkm2`, 3.7 GB), with cuDNN, cuBLAS, NCCL and the other CUDA 12 libraries. `MF4scgbinner` pip-installed the CUDA 11.8 wheels of PyTorch, torchvision and torchaudio (7.2 GB installed). `MF4genomeface` (8.8 GB: the GenomeFace package itself is 2.8 GB, plus CUDA 11.7, cuDNN, TensorFlow and RAPIDS) was always installed. The package cache kept every tarball and the packages of rebuilt environments until the end of `--clean`, which a full disk never reached. Only GenomeFace runs on a GPU (`runBinners.pl`); MATAFILER runs SemiBin2, CheckM2 and SCGBinner on CPU nodes.
+- **Environments:**
+  - `SemiBin.yml` pins `pytorch=*=cpu*`, `checkm2.yml` pins `tensorflow-base=*=cpu*`. Dry-run solves with a GPU present (`CONDA_OVERRIDE_CUDA=12`): `MF4semibin` 4.13 → 0.46 GB download, `MF4checkm2` 3.66 → 1.31 GB.
+  - `SCGBinner.yml` installs only `torch==2.0.0` from the CPU wheel index. SCGBinner imports no torchvision or torchaudio. Built in WSL: 1.5 GB instead of 7.2 GB, `torch 2.0.0+cpu`.
+  - Existing environments are rebuilt on the next installer run, as their definitions changed.
+- **Installer:**
+  - New option `--with-genomeface`: `MF4genomeface` is installed or updated only with it. Without it, an existing `MF4genomeface` is left as it is (the installer prints how to remove it), and `--clean` keeps it.
+  - After each environment (also after a failed one), `micromamba clean --packages --tarballs --trash` removes downloaded tarballs, unused packages and `*.mamba_trash` files; the index cache is kept. `--clean` still runs `micromamba clean --all --trash` at the end.
+  - Checks that PyTorch is installed in `MF4scgbinner`.
+- `MATAF4.pl -Binner 4` names `installer.sh --with-genomeface`.
+- Docs: `docs/install.md` has a new section on disk space (package cache, CPU builds, GenomeFace, moving micromamba's root prefix, measuring with `du`); `docs/flag_reference.md` (`-Binner`, version).
+- Tests: `t/installer_environments.t` checks that the cache is trimmed after each created, updated, rebuilt or failed environment without clearing the index cache, that GenomeFace is created only with `--with-genomeface` and an existing one is left alone, and that `--clean` keeps `MF4genomeface` unless `--with-genomeface` is given.
+
 ## 2026-11-29 — MATAF4 4.2.1: `installer.sh --clean`
 
 - **Problem:** environments updated in place over many installer runs keep what later definitions dropped, plus `*.mamba_trash` files. micromamba's package cache keeps every package version ever downloaded. Environments of earlier installers stayed unless removed by hand: MG-TK's `MGTK*`, MATAFILER3's `MFF`, and `MF4binners`, `MF4motus` and `MF4_R`, merged in 4.2.0. `--remove-legacy-envs` did not know `MFF`, `MGTKmetaMDBG` or `MF4whokar`/`MF4metaMDBG`.

@@ -263,7 +263,10 @@ sub createConsSNPandSVs;
 #       removed; CheckM2 1.1.0 (new database), SortMeRNA 8.0.2, SemiBin 2.6.1, HTSlib 1.24.
 #4.2.1: 29.11.26: installer.sh --clean: removes obsolete (MG-TK, MATAFILER3, merged) environments, rebuilds
 #       all MATAFILER4 environments from scratch and cleans micromamba's package cache.
-my $MATFILER_ver = "4.2.1";
+#4.2.2: 01.12.26: smaller installation: CPU builds of PyTorch/TensorFlow in MF4semibin, MF4checkm2 and
+#       MF4scgbinner (only GenomeFace runs on a GPU); MF4genomeface only with installer.sh --with-genomeface;
+#       the package cache is trimmed after each environment.
+my $MATFILER_ver = "4.2.2";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -12441,6 +12444,7 @@ sub getCmdLineOptions{
 		print "GenomeFace binner selected:\n";
 		print " - FetchMG (F) will be automatically included in contig stats and run first\n";
 		print " - GPU queue must be used\n";
+		print " - needs the MF4genomeface environment: helpers/install/installer.sh --with-genomeface\n";
 	}
 	if ($MFopt{DoMetaBat2} == 5) {
 		if (!$MFopt{DoAssembly}) {
