@@ -224,9 +224,9 @@ warning and continues; rerun it later to install or update GenomeFace.
 | Database | Config key (default) | Downloaded with |
 |---|---|---|
 | `hostile` human reference index `human-t2t-hla`, if `hostile` is available | `hostileDB` (`[DBDir]/hostile/`) | `HOSTILE_CACHE_DIR=<hostileDB> hostile index fetch` |
-| CheckM2 | `checkm2DB` (`[DBDir]/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd`) | `checkm2 database --download --path <directory holding CheckM2_database/>` |
+| CheckM2 | `checkm2DB` (`[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd`) | `checkm2 database --download --path <directory holding CheckM2_database/>` |
 | MetaPhlAn | `metPhl2_db` (`[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503`) | `metaphlan --install --db_dir <directory> --index <last path element>` |
-| mOTUs marker genes | `motus2_DB` (`[DBDir]/mOTUs`, the directory holding `db_mOTU/`) | `motus downloadMGDB -db <motus2_DB>` |
+| mOTUs marker genes | `motus2_DB` (`[DBDir]/mOTUs/db_v4.1`, the directory holding `db_mOTU/`) | `motus downloadMGDB -db <motus2_DB>` |
 
    The installer never lets MetaPhlAn or mOTUs install a database into their environment,
    and `MATAF4.pl` always passes the configured database to them (`--db_dir`/`--index`,
@@ -244,42 +244,47 @@ the installer only checks it.
 
 ### Database versions and a shared database directory
 
-CheckM2 and GTDB-Tk each need a database that matches their version, and the tool version
-alone does not tell which: CheckM2 1.0.x needs DIAMOND database version 2, 1.1.0 and later
-version 3 (not usable by 1.0.x); GTDB-Tk 2.4.1-2.6.1 use GTDB release R226 (or R220), 2.7 and
-later R232. `helpers/install/dbVersions.pl` holds this table:
+mOTUs, CheckM2 and GTDB-Tk each need a database that matches their version, and the tool
+version alone does not tell which: mOTUs 4.0.x uses database 4.0, 4.1.0 downloads 4.1 and still
+reads 4.0; CheckM2 1.0.x needs DIAMOND database version 2, 1.1.0 and later version 3 (not
+usable by 1.0.x); GTDB-Tk 2.4.1-2.6.1 use GTDB release R226 (or R220), 2.7 and later R232.
+`helpers/install/dbVersions.pl` holds this table:
 
 ```bash
-perl helpers/install/dbVersions.pl table                     # tool, database, first and last tool version, folder
-perl helpers/install/dbVersions.pl folder gtdbtk 2.6.1       # v2.4_r226
+perl helpers/install/dbVersions.pl table                     # tool, database, first and last tool version
+perl helpers/install/dbVersions.pl folder gtdbtk 2.6.1       # r226
 perl helpers/install/dbVersions.pl check checkm2 1.1.0 /path/to/uniref100.KO.1.dmnd
 ```
 
-Each database sits in a folder named after the tool version line that introduced it and the
-database, `v<major.minor>_<database>`:
+Each database sits in a folder named after the database version only, so one copy serves every
+tool version that can use it:
 
-| Tool versions | Database | Default location |
+| Database | Used by | Default location |
 |---|---|---|
-| CheckM2 ≥ 1.1.0 | DIAMOND database v3 | `[DBDir]/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd` |
-| CheckM2 1.0.x | DIAMOND database v2 | `[DBDir]/CM2/v1.0_db2/CheckM2_database/uniref100.KO.1.dmnd` |
-| GTDB-Tk 2.4.1-2.6.1 | GTDB R226 | `[DBDir]/MarkerG/GTDB_r226_MGTK/gtdb/v2.4_r226/` |
-| GTDB-Tk ≥ 2.7.0 | GTDB R232 | `[DBDir]/MarkerG/GTDB_r232_MGTK/gtdb/v2.7_r232/` |
+| mOTUs database 4.1 | mOTUs ≥ 4.1.0 | `[DBDir]/mOTUs/db_v4.1/db_mOTU/` |
+| mOTUs database 4.0 | mOTUs ≥ 4.0.0 | `[DBDir]/mOTUs/db_v4.0/db_mOTU/` |
+| CheckM2 DIAMOND database v3 | CheckM2 ≥ 1.1.0 | `[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd` |
+| CheckM2 DIAMOND database v2 | CheckM2 1.0.x | `[DBDir]/CM2/db_v2/CheckM2_database/uniref100.KO.1.dmnd` |
+| GTDB R226 | GTDB-Tk 2.4.1-2.6.1 | `[DBDir]/MarkerG/GTDB_r226_MGTK/gtdb/r226/` |
+| GTDB R232 | GTDB-Tk ≥ 2.7.0 | `[DBDir]/MarkerG/GTDB_r232_MGTK/gtdb/r232/` |
 
 So several MATAFILER4 installations can point their `DBDir` (in each `config.txt`) at one
 database directory, for example the installations of all users of an HPC file system: the
-first installer run downloads a database, later runs find it and use it, and installations of
-other tool versions get their own folder next to it.
+first installer run downloads a database, later runs find it and use it, and only a tool update
+that needs another database version adds a folder next to it.
 
 - The installer and `get_gtdb.pl` make what they download readable for all users
   (`chmod -R a+rX`). The downloading user needs write access to the shared directory.
 - A database already present is used as it is (MetaPhlAn index, mOTUs, Hostile, CheckM2), also
   when its version marker belongs to another user and cannot be updated.
-- The installer checks that `checkm2DB` and `GTDBtk_DB` fit the installed CheckM2 and GTDB-Tk,
-  and never downloads a database into a folder named for another version; `get_gtdb.pl
-  configure` checks the GTDB-Tk in `MF4gtdbtk`, and `MATAF4.pl -checkInstall` reports both.
-- A database of an earlier installation in the old, unversioned place (`[DBDir]/CM2/CheckM2_database/`,
-  `gtdb/release226/`) is linked under its versioned name when it is the right version. It is
-  never moved, since other installations may still use the old path.
+- The installer checks that `motus2_DB`, `checkm2DB` and `GTDBtk_DB` fit the installed mOTUs,
+  CheckM2 and GTDB-Tk, and never downloads a database into a folder named for another version;
+  `get_gtdb.pl configure` checks the GTDB-Tk in `MF4gtdbtk`, and `MATAF4.pl -checkInstall`
+  reports all three.
+- A database of an earlier installation in the old, unversioned place (`[DBDir]/mOTUs/db_mOTU/`,
+  `[DBDir]/CM2/CheckM2_database/`, `gtdb/release226/`) is linked under its versioned name when
+  it is the right version. It is never moved, since other installations may still use the old
+  path.
 - `--refresh-databases` downloads again into the shared folders, which affects every
   installation using them.
 
@@ -318,7 +323,7 @@ helpers/install/get_gtdb.pl all -v 226 -t /path/to/download -d <DBDir>/MarkerG/G
 ```
 
 The GTDB-Tk data goes to `gtdb/<folder>` of the `-d` directory, the versioned folder of the
-release (`gtdb/v2.4_r226` for R226, see [Database versions](#database-versions-and-a-shared-database-directory)),
+release (`gtdb/r226` for R226, see [Database versions](#database-versions-and-a-shared-database-directory)),
 and `configure` points `GTDBtk_DB` there. Data extracted by an earlier version of the script
 (`gtdb/release226`) is linked under that name. `configure` also warns when the GTDB-Tk in
 `MF4gtdbtk` cannot use the release.
@@ -412,12 +417,12 @@ environment, usually in your home directory.
 
 ```bash
 micromamba activate MF4checkm2
-checkm2 database --download --path /path/to/DBDir/CM2/v1.1_db3/
+checkm2 database --download --path /path/to/DBDir/CM2/db_v3/
 metaphlan --install --db_dir /path/to/DBDir/MP4/ \
   --index mpa_vJan25_CHOCOPhlAnSGB_202503
 
 micromamba activate MF4
-motus downloadMGDB -db /path/to/DBDir/mOTUs/
+motus downloadMGDB -db /path/to/DBDir/mOTUs/db_v4.1/
 ```
 
 See the [profiling tutorial](profiling_tutorial.md) for the matching `config_DB` entries.

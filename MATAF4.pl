@@ -272,7 +272,9 @@ sub createConsSNPandSVs;
 #4.2.4: 01.12.26: CheckM2 and GTDB-Tk databases in folders named by tool version line and database
 #       (CM2/v1.1_db3, gtdb/v2.4_r226); helpers/install/dbVersions.pl holds which tool versions can use
 #       which database and is checked by installer.sh, get_gtdb.pl and -checkInstall; DBDir can be shared.
-my $MATFILER_ver = "4.2.4";
+#4.2.5: 01.12.26: database folders are named by database version only (CM2/db_v3, gtdb/r226), one copy
+#       for every tool version that can use it; mOTUs also in a versioned folder (mOTUs/db_v4.1).
+my $MATFILER_ver = "4.2.5";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

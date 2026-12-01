@@ -64,7 +64,7 @@ micromamba run -n MF4checkm2 metaphlan --install \
   --index mpa_vJan25_CHOCOPhlAnSGB_202503
 
 micromamba run -n MF4 motus downloadMGDB \
-  -db /path/to/DBs/mOTUs
+  -db /path/to/DBs/mOTUs/db_v4.1
 ```
 
 For Protal, download a database using the
@@ -106,7 +106,7 @@ SSUtax       [DBDir]/MarkerG/KSGP/v4.0/KSGP_plus2.tax
 metPhl2_db   [DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503
 
 # mOTUs: parent directory which contains db_mOTU/
-motus2_DB    [DBDir]/mOTUs
+motus2_DB    [DBDir]/mOTUs/db_v4.1
 
 # Protal: database directory, or leave empty and export PROTAL_DB_PATH
 protal_db    /path/to/protal_database

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-01 — MATAF4 4.2.5: database folders named by database version; mOTUs versioned
+
+- **Problem:** 4.2.4 named the CheckM2 and GTDB-Tk folders after the tool version line as well (`CM2/v1.1_db3`, `gtdb/v2.4_r226`). The mOTUs database stayed unversioned (`[DBDir]/mOTUs/db_mOTU`), although mOTUs 4.0 and 4.1 use different databases.
+- **Folders are named by database version only**, one copy for every tool version that can use it: `CM2/db_v3/`, `CM2/db_v2/`, `gtdb/r226/`, `gtdb/r232/`, `mOTUs/db_v4.1/`, `mOTUs/db_v4.0/`. The 4.2.4 names were not used by a released installer run and are not adopted.
+- **mOTUs in `dbVersions.pl`:** 4.1.0 downloads database 4.1 and still reads 4.0; 4.0.x uses 4.0 (mOTUs releases and the 4.1 source: `downloadMGDB -db DIR` writes `DIR/db_mOTU/`, the version is in `db_mOTU/mOTUsv<version>.db`). mOTUs 3.x is not in the table, as its database versions are not documented.
+- **Defaults:** `motus2_DB` `[DBDir]/mOTUs/db_v4.1`, `checkm2DB` `[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd`, `GTDBtk_DB` `[DBDir]/MarkerG/GTDB_r226_MGTK/gtdb/r226`.
+- **Installer (mOTUs):** the database version follows the installed mOTUs; a complete database is recognised by `db_mOTU.downloaded` (or an older version file); an earlier `[DBDir]/mOTUs/db_mOTU` of the right version is linked as `db_v4.1/db_mOTU`; no download into a folder of another version, and no `downloadMGDB -f` over a linked database (it would delete the shared original). `-checkInstall` reports mOTUs too.
+- Docs: `docs/install.md`, `docs/profiling_tutorial.md`, config comments.
+- Tests: `t/db_versions.t` (mOTUs table, version file, adoption, default), `t/installer_database_paths.t`, `t/get_gtdb.t`, `t/decisions_2026_09_25.t`.
+
 ## 2026-12-01 — MATAF4 4.2.4: versioned CheckM2/GTDB-Tk database folders, shareable DBDir
 
 - **Problem:** CheckM2 and GTDB-Tk need a database that matches their version, which the major version does not tell: CheckM2 1.0.x uses DIAMOND database v2, 1.1.0 and later v3 (not usable by 1.0.x); GTDB-Tk 2.4.1-2.6.1 use GTDB R226 (or R220), 2.7 and later R232. Both databases sat in unversioned places (`[DBDir]/CM2/CheckM2_database/`, `gtdb/release226/`), so a tool update replaced or silently mismatched the database, and installations of different versions could not share one `DBDir`. The GTDB-Tk table lived only in `get_gtdb.pl`; nothing compared the installed tools with their databases.

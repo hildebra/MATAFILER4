@@ -41,8 +41,8 @@ my $shared = "$root/shared/DBs";
 my $config = site_config('moved.cfg', $shared);
 my ($status, @values) = config_values($config, qw(hostileDB checkm2DB metPhl2_db motus2_DB));
 is($status, 0, 'configPath.pl reads a site config') or diag("@values");
-is_deeply(\@values, ["$shared/hostile/", "$shared/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd",
-	"$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503", "$shared/mOTUs"],
+is_deeply(\@values, ["$shared/hostile/", "$shared/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd",
+	"$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503", "$shared/mOTUs/db_v4.1"],
 	'the database keys follow the DBDir of the site config, one line per key, without progress output');
 
 {
@@ -51,7 +51,7 @@ is_deeply(\@values, ["$shared/hostile/", "$shared/CM2/v1.1_db3/CheckM2_database/
 	my $default = site_config('default.cfg', '$MF4DIR/data/DBs/');
 	($status, @values) = config_values($default, 'motus2_DB');
 	is($status, 0, 'a config using $MF4DIR is read before ~/.bashrc exports it') or diag("@values");
-	like($values[0], qr{^\Q$repo\E/+data/DBs/+mOTUs$}, '$MF4DIR defaults to the MATAFILER4 directory');
+	like($values[0], qr{^\Q$repo\E/+data/DBs/+mOTUs/db_v4.1$}, '$MF4DIR defaults to the MATAFILER4 directory');
 }
 
 my $custom = site_config('custom.cfg', $shared, "metPhl2_db\t/big/MetaPhlAn/mpa_vJun23_CHOCOPhlAnSGB_202307",
@@ -86,13 +86,13 @@ my ($rc, $out, %loc) = locations($config);
 is($rc, 0, 'read_database_locations reads config.txt') or diag($out);
 is_deeply(\%loc, {
 	HOSTILE_DB => "$shared/hostile",
-	CM2_DIAMOND_DB => "$shared/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd",
-	CM2DB => "$shared/CM2/v1.1_db3",
+	CM2_DIAMOND_DB => "$shared/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd",
+	CM2DB => "$shared/CM2/db_v3",
 	METAPHLAN_DB => "$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503",
 	MP4DB => "$shared/MP4",
 	METAPHLAN_DB_INDEX => 'mpa_vJan25_CHOCOPhlAnSGB_202503',
-	MOTUSDB => "$shared/mOTUs",
-	GTDBTK_DB => "$shared/MarkerG/GTDB_r226_MGTK/gtdb/v2.4_r226",
+	MOTUSDB => "$shared/mOTUs/db_v4.1",
+	GTDBTK_DB => "$shared/MarkerG/GTDB_r226_MGTK/gtdb/r226",
 }, 'download directories, MetaPhlAn --db_dir/--index and the CheckM2 --download path come from the config');
 
 ($rc, $out, %loc) = locations($custom);
@@ -122,35 +122,35 @@ write_file($shareScript, join "\n", 'set -Eeuo pipefail', "INSTdir='$repo/helper
 sub share_run { my $o = `bash "$shareScript" @_ 2>&1`; return ($? >> 8, $o); }
 
 my $db = "$root/sharedDB";
-system('mkdir', '-p', "$db/CM2/v1.1_db3/CheckM2_database", "$db/gtdb/v2.4_r226/metadata") == 0 or die;
-write_file("$db/gtdb/v2.4_r226/metadata/metadata.txt", "VERSION_DATA=r226\n");
-($rc, $out) = share_run('database_fits', 'gtdbtk', '2.6.1', "$db/gtdb/v2.4_r226");
+system('mkdir', '-p', "$db/CM2/db_v3/CheckM2_database", "$db/gtdb/r226/metadata") == 0 or die;
+write_file("$db/gtdb/r226/metadata/metadata.txt", "VERSION_DATA=r226\n");
+($rc, $out) = share_run('database_fits', 'gtdbtk', '2.6.1', "$db/gtdb/r226");
 like($out, qr/GTDB-Tk 2\.6\.1 can use the r226 database.*status=0/s, 'a fitting GTDB-Tk database is accepted');
-($rc, $out) = share_run('database_fits', 'gtdbtk', '2.7.0', "$db/gtdb/v2.4_r226");
-like($out, qr/WARNING: .*needs r232 \(v2\.7_r232\)/, 'GTDB-Tk 2.7 is told it needs the R232 data folder');
+($rc, $out) = share_run('database_fits', 'gtdbtk', '2.7.0', "$db/gtdb/r226");
+like($out, qr/WARNING: .*needs r232$/m, 'GTDB-Tk 2.7 is told it needs the R232 data folder');
 isnt($rc, 0, 'and the database does not fit');
 ($rc, $out) = share_run('database_fits', 'checkm2', '1.1.0', "$db/custom/uniref100.KO.1.dmnd");
 is($rc, 0, 'a database of undetermined version is not rejected');
 ($rc, $out) = share_run('database_folder', 'checkm2', '1.1.0');
-like($out, qr/^v1\.1_db3$/m, 'the folder name of the database a version needs');
+like($out, qr/^db_v3$/m, 'the folder name of the database a version needs');
 
-chmod 0555, "$db/CM2/v1.1_db3/CheckM2_database";
-($rc, $out) = share_run('write_marker', "$db/CM2/v1.1_db3/CheckM2_database/.mf4-checkm2-version", '1.1.0');
+chmod 0555, "$db/CM2/db_v3/CheckM2_database";
+($rc, $out) = share_run('write_marker', "$db/CM2/db_v3/CheckM2_database/.mf4-checkm2-version", '1.1.0');
 SKIP: {
 	skip 'running as root: the folder stays writable', 2 if $> == 0;
 	like($out, qr/NOTE: could not write .*status=0/s, 'a marker in a folder of another user does not stop the installer');
-	ok(!-e "$db/CM2/v1.1_db3/CheckM2_database/.mf4-checkm2-version", 'and is not written');
+	ok(!-e "$db/CM2/db_v3/CheckM2_database/.mf4-checkm2-version", 'and is not written');
 }
-chmod 0755, "$db/CM2/v1.1_db3/CheckM2_database";
+chmod 0755, "$db/CM2/db_v3/CheckM2_database";
 
 # an earlier, unversioned CheckM2 install is linked, not moved
 system('mkdir', '-p', "$db/old/CM2/CheckM2_database") == 0 or die;
 write_file("$db/old/CM2/CheckM2_database/uniref100.KO.1.dmnd", "dmnd\n");
 write_file("$db/old/CM2/.mf4-checkm2-version", "1.1.0\n");
-($rc, $out) = share_run('adopt_database', 'checkm2', "$db/old/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd");
-like($out, qr/linked .*existing db3 database/, 'an earlier CheckM2 database of the same version is adopted');
-ok(-l "$db/old/CM2/v1.1_db3/CheckM2_database", 'through a link under the versioned folder');
-ok(-f "$db/old/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd", 'which reaches the database');
+($rc, $out) = share_run('adopt_database', 'checkm2', "$db/old/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd");
+like($out, qr/linked .*existing db_v3 database/, 'an earlier CheckM2 database of the same version is adopted');
+ok(-l "$db/old/CM2/db_v3/CheckM2_database", 'through a link under the versioned folder');
+ok(-f "$db/old/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd", 'which reaches the database');
 ok(-f "$db/old/CM2/CheckM2_database/uniref100.KO.1.dmnd", 'while the original stays for other installations');
 
 done_testing();

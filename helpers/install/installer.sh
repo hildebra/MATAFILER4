@@ -418,6 +418,12 @@ database_fits() {
 	return 0
 }
 
+# a complete mOTUs database in DIR/db_mOTU: the marker downloadMGDB writes last, or (older downloads)
+# its version file
+motus_database_present() {
+	[[ -e "$1/db_mOTU/db_mOTU.downloaded" ]] || compgen -G "$1/db_mOTU/mOTUsv*.versions" >/dev/null
+}
+
 # an earlier, unversioned install of the same database is linked under the versioned name
 adopt_database() {
 	local message
@@ -640,13 +646,14 @@ ensure_environment MF4checkm2 "$INSTdir/checkm2.yml"
 CHECKM2_VERSION="$(yml_pin "$INSTdir/checkm2.yml" checkm2)"
 METAPHLAN_VERSION="$(yml_pin "$INSTdir/checkm2.yml" metaphlan)"
 MOTUS_VERSION="$(yml_pin "$INSTdir/MF4.yml" motus)"
-MOTUS_DB_VERSION="4.1"
 [[ -n "$CHECKM2_VERSION" && -n "$METAPHLAN_VERSION" && -n "$MOTUS_VERSION" ]] \
 	|| die "CheckM2, MetaPhlAn or mOTUs is not pinned in checkm2.yml/MF4.yml."
+MOTUS_VERSION="$(installed_tool_version MF4 motus "$MOTUS_VERSION")"
+MOTUS_DB_VERSION="$(database_folder motus "$MOTUS_VERSION")"
+MOTUS_DB_VERSION="${MOTUS_DB_VERSION#db_v}"
 CM2_MARKER="${CM2_DIAMOND_DB%/*}/.mf4-checkm2-version"
 MP4_MARKER="$MP4DB/.mf4-metaphlan-version"
 MOTUS_MARKER="$MOTUSDB/.mf4-motus-version"
-MOTUS_VERSION_FILE="$MOTUSDB/db_mOTU/mOTUsv${MOTUS_DB_VERSION}.versions"
 
 CHECKM2_VERSION="$(installed_tool_version MF4checkm2 checkm2 "$CHECKM2_VERSION")"
 if [[ -z "$CM2_DIAMOND_DB" ]]; then
@@ -705,9 +712,16 @@ fi
 if [[ -z "$MOTUSDB" ]]; then
 	skip_database mOTUs motus2_DB
 elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
-	if ((REFRESH_DATABASES == 0)) && [[ -f "$MOTUS_VERSION_FILE" ]]; then
+	[[ -e "$MOTUSDB/db_mOTU" ]] || adopt_database motus "$MOTUSDB"
+	if ! database_fits motus "$MOTUS_VERSION" "$MOTUSDB"; then
+		echo "WARNING: not installing mOTUs $MOTUS_VERSION's database into a folder for another version." \
+			"Set motus2_DB in config.txt to [DBDir]/mOTUs/$(database_folder motus "$MOTUS_VERSION")." >&2
+	elif ((REFRESH_DATABASES == 0)) && motus_database_present "$MOTUSDB"; then
 		echo "Using existing mOTUs $MOTUS_DB_VERSION database at $MOTUSDB"
 		write_marker "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"
+	elif [[ -L "$MOTUSDB/db_mOTU" ]]; then
+		# downloadMGDB -f would delete the database it links to, which other installations may use
+		echo "WARNING: $MOTUSDB/db_mOTU links to an existing mOTUs database; not downloading over it." >&2
 	else
 		echo "Installing mOTUs $MOTUS_VERSION database $MOTUS_DB_VERSION in $MOTUSDB"
 		motus_download=("$MAMBA_E" run -n MF4 motus downloadMGDB -db "$MOTUSDB")
@@ -715,7 +729,7 @@ elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 			motus_download+=(-f)
 		fi
 		if ensure_writable_directory "$MOTUSDB" && retry_command "mOTUs database download" 5 15 \
-			"${motus_download[@]}" && [[ -f "$MOTUS_VERSION_FILE" ]]; then
+			"${motus_download[@]}" && motus_database_present "$MOTUSDB"; then
 			share_database "$MOTUSDB"
 			write_marker "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"
 		else
@@ -750,7 +764,7 @@ fi
 echo
 echo "How to download GTDB and GTDB-Tk databases"
 echo
-GTDB_RELEASE="$(database_folder gtdbtk "${GTDBTK_VERSION:-$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)}" | sed -n 's/^v[0-9.]*_r\([0-9]*\).*/\1/p')"
+GTDB_RELEASE="$(database_folder gtdbtk "${GTDBTK_VERSION:-$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)}" | sed -n 's/^r\([0-9]*\).*/\1/p')"
 GTDB_RELEASE="${GTDB_RELEASE:-226}"
 echo "These databases are required for MAG classification. For example (GTDB-Tk data into"
 echo "gtdb/$(database_folder gtdbtk "${GTDBTK_VERSION:-$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)}")/ of the -d directory):"

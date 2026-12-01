@@ -79,9 +79,9 @@
 #     GTDB-Tk release subdirectory from gtdb/ (the Python picked an arbitrary
 #     subdirectory of the output directory). --debug is accepted before or
 #     after the subcommand.
-# 15. GTDB-Tk data goes to gtdb/<folder>, named by GTDB-Tk version line and
-#     release (gtdb/v2.4_r226, from dbVersions.pl), so that one DBDir can hold
-#     the data of several GTDB-Tk versions and be shared by installations;
+# 15. GTDB-Tk data goes to gtdb/<release> (gtdb/r226, from dbVersions.pl), so
+#     that one DBDir can hold the data of several GTDB releases, each shared by
+#     every GTDB-Tk version that can use it and by several installations;
 #     data of earlier runs (gtdb/release226) is linked, not moved. configure
 #     warns when the GTDB-Tk in MF4gtdbtk cannot use the release, and output
 #     is made readable for all users.
@@ -586,7 +586,7 @@ BEGIN { *log_info = \&main::log_info; *log_warn = \&main::log_warn;
 # DEVIATION 7: compatibility table from the GTDB-Tk documentation
 # (https://ecogenomics.github.io/GTDBTk/installing/index.html). The Python had 226/220 => 2.4.0-2.5.2
 # and no 232. The table is kept once, in dbVersions.pl (also used by installer.sh and -checkInstall),
-# with the folder name of each release's GTDB-Tk data: gtdb/v<GTDB-Tk major.minor>_r<release>/.
+# with the folder name of each release's GTDB-Tk data: gtdb/r<release>/.
 require "$main::SCRIPT_DIR/dbVersions.pl";
 our @GTDBTK_VERSIONS = do {
 	no warnings 'once';
@@ -978,9 +978,9 @@ sub required_gtdbtk {
 	return undef;
 }
 
-# Folder of this release's GTDB-Tk data inside gtdb/ (e.g. v2.4_r226), undef for unknown releases.
-# Named by GTDB-Tk version line and release, so that one DBDir can hold the data of several GTDB-Tk
-# versions and be shared by MATAFILER4 installations of different users.
+# Folder of this release's GTDB-Tk data inside gtdb/ (e.g. r226), undef for unknown releases. Named by
+# release only: one copy serves every GTDB-Tk version that can use it, and MATAFILER4 installations of
+# different users can share it.
 sub tk_folder {
 	my ($self) = @_;
 	my ($e) = grep { $_->[0] == $self->{version} } @GTDBTK_VERSIONS;
@@ -1019,7 +1019,7 @@ sub check_installed_gtdbtk {
 	my ($st, $out, $err) = main::run_capture($mamba, 'run', '-n', $GTDBTK_ENV, 'gtdbtk', '--version');
 	my ($installed) = (($out // '') . ($err // '')) =~ /(\d+\.\d+(?:\.\d+)?)/;
 	return unless $st == 0 && defined $installed;
-	my ($db) = $folder =~ /_(r\w+)$/;
+	my $db = $folder;
 	if (grep { $_->{db} eq $db } MF4DBVersions::databases_for('gtdbtk', $installed)) {
 		log_info('GTDB-Tk %s in %s can use GTDB release %s (%s).', $installed, $GTDBTK_ENV, $self->v0, $folder);
 	} else {
@@ -1104,7 +1104,7 @@ sub ask_config_update {
 	return $x eq 'yes';
 }
 
-# Directory for GTDBtk_DB: the versioned folder (gtdb/v2.4_r226) when present, else gtdb/<release>
+# Directory for GTDBtk_DB: the release folder (gtdb/r226) when present, else gtdb/<subdirectory>
 # when exactly one subdirectory exists.
 sub _tk_data_dir {
 	my ($gtdb, $folder) = @_;

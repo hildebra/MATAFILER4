@@ -95,8 +95,8 @@ sub checkDatabaseVersions{
 	my $helper = getProgPaths("MFLRDir") . "/helpers/install/dbVersions.pl";
 	return unless -e $helper;
 	require $helper;
-	print "\nChecking CheckM2 and GTDB-Tk databases against the tool versions\n";
-	for my $spec (["CheckM2","checkm2","checkm2","checkm2DB"],["GTDB-Tk","gtdbtk","GTDBtk","GTDBtk_DB"]){
+	print "\nChecking mOTUs, CheckM2 and GTDB-Tk databases against the tool versions\n";
+	for my $spec (["mOTUs","motus","motus2","motus2_DB"],["CheckM2","checkm2","checkm2","checkm2DB"],["GTDB-Tk","gtdbtk","GTDBtk","GTDBtk_DB"]){
 		my ($name,$tool,$progKey,$dbKey) = @{$spec};
 		my $db = getProgPaths($dbKey,0);
 		my $bin = getProgPaths($progKey,0);
