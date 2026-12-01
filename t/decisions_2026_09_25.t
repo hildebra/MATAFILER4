@@ -50,8 +50,8 @@ like(read_file("$root/Mods/GenoMetaAss.pm"), qr/\{ClosedCompleted\} = \[\];/, 't
 
 # ---- items 5 and 17: database locations follow the installer (DBDir)
 my $dbDir = getProgPaths('DBDir');
-like(getProgPaths('checkm2DB'), qr{^\Q$dbDir\E/*CM2/CheckM2_database/uniref100\.KO\.1\.dmnd$},
-	'CheckM2 database is where installer.sh downloads it (DBDir/CM2)');
+like(getProgPaths('checkm2DB'), qr{^\Q$dbDir\E/*CM2/v\d+\.\d+_db\d+/CheckM2_database/uniref100\.KO\.1\.dmnd$},
+	'CheckM2 database is where installer.sh downloads it (DBDir/CM2/<version folder>)');
 like(getProgPaths('hostileDB'), qr{^\Q$dbDir\E/*hostile/?$}, 'hostile index is under DBDir');
 like(getProgPaths('PtostT5_Weights'), qr{^\Q$dbDir\E/*PtostT5_W$}, 'ProstT5 weights are under DBDir');
 # installer.sh downloads to checkm2DB itself: t/installer_database_paths.t

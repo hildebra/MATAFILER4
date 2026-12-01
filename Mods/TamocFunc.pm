@@ -89,6 +89,29 @@ sub checkProg($ $ $){
 }
 
 
+# CheckM2 and GTDB-Tk need databases that match their version (table in helpers/install/dbVersions.pl).
+# Reports, never stops: a missing or unsuitable database only matters to runs that use the tool.
+sub checkDatabaseVersions{
+	my $helper = getProgPaths("MFLRDir") . "/helpers/install/dbVersions.pl";
+	return unless -e $helper;
+	require $helper;
+	print "\nChecking CheckM2 and GTDB-Tk databases against the tool versions\n";
+	for my $spec (["CheckM2","checkm2","checkm2","checkm2DB"],["GTDB-Tk","gtdbtk","GTDBtk","GTDBtk_DB"]){
+		my ($name,$tool,$progKey,$dbKey) = @{$spec};
+		my $db = getProgPaths($dbKey,0);
+		my $bin = getProgPaths($progKey,0);
+		my ($ver) = `$bin --version 2>&1` =~ m/(\d+\.\d+(?:\.\d+)?)/;
+		if (!defined $ver){ print "   $name: version not determined, database not checked\n"; next; }
+		my $folder = MF4DBVersions::folder_for($tool,$ver) // "(not in dbVersions.pl)";
+		if ($db eq "" || !-e $db){
+			print "   WARNING: $name $ver: no database at '$db' ($dbKey); this version needs the $folder database\n";
+			next;
+		}
+		my ($st,$msg) = MF4DBVersions::check($tool,$ver,$db);
+		print "   " . ($st == 1 ? "WARNING: " : "") . "$msg\n";
+	}
+}
+
 sub checkMFFInstall{
 	my ($instSto,$doExit) = @_;
 	print "\n";
@@ -173,8 +196,8 @@ sub checkMFFInstall{
 	
 	checkProg("Kraken2 read classifier","kraken2",1);
 
-	
-	
+	checkDatabaseVersions();
+
 	print "\n\n---------------------------------------------------\n";
 	print "All essential tools seem to be present and working\n";
 	

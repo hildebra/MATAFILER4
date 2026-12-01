@@ -269,7 +269,10 @@ sub createConsSNPandSVs;
 #4.2.3: 01.12.26: installer.sh downloads the Hostile, CheckM2, MetaPhlAn and mOTUs databases to the config.txt
 #       locations (hostileDB, checkm2DB, metPhl2_db, motus2_DB) instead of $MF4DIR/data/DBs; MetaPhlAn and
 #       mOTUs always get the configured database (an unset one stops the run instead of using the environment's).
-my $MATFILER_ver = "4.2.3";
+#4.2.4: 01.12.26: CheckM2 and GTDB-Tk databases in folders named by tool version line and database
+#       (CM2/v1.1_db3, gtdb/v2.4_r226); helpers/install/dbVersions.pl holds which tool versions can use
+#       which database and is checked by installer.sh, get_gtdb.pl and -checkInstall; DBDir can be shared.
+my $MATFILER_ver = "4.2.4";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

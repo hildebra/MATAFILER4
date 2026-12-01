@@ -342,24 +342,27 @@ ensure_optional_environment() {
 	return 0
 }
 
-# The databases go where the pipeline looks for them: the config keys hostileDB, checkm2DB, metPhl2_db
-# and motus2_DB, read from the MATAFILER config (by default under DBDir). Never inside an environment.
-# Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory), METAPHLAN_DB, MP4DB and
-# METAPHLAN_DB_INDEX (--db_dir and --index), MOTUSDB. A key that is not set leaves its variables empty.
+# The databases go where the pipeline looks for them: the config keys hostileDB, checkm2DB, metPhl2_db,
+# motus2_DB and GTDBtk_DB, read from the MATAFILER config (by default under DBDir). Never inside an
+# environment. Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory), METAPHLAN_DB, MP4DB
+# and METAPHLAN_DB_INDEX (--db_dir and --index), MOTUSDB, GTDBTK_DB. A key that is not set leaves its
+# variables empty.
 read_database_locations() {
 	local config=$1 output
 	local -a values
 	command -v perl >/dev/null 2>&1 || die "perl could not be found in PATH."
-	output="$(perl "$INSTdir/configPath.pl" "$config" hostileDB checkm2DB metPhl2_db motus2_DB)" \
+	output="$(perl "$INSTdir/configPath.pl" "$config" hostileDB checkm2DB metPhl2_db motus2_DB GTDBtk_DB)" \
 		|| die "Cannot read the database locations from $config. Check its paths (e.g. DBDir) and rerun the installer."
 	mapfile -t values <<<"$output"
 	HOSTILE_DB="${values[0]:-}"
 	CM2_DIAMOND_DB="${values[1]:-}"
 	METAPHLAN_DB="${values[2]:-}"
 	MOTUSDB="${values[3]:-}"
+	GTDBTK_DB="${values[4]:-}"
 	HOSTILE_DB="${HOSTILE_DB%/}"
 	METAPHLAN_DB="${METAPHLAN_DB%/}"
 	MOTUSDB="${MOTUSDB%/}" # the directory that holds db_mOTU/
+	GTDBTK_DB="${GTDBTK_DB%/}"
 	# MATAF4.pl splits metPhl2_db into MetaPhlAn's --db_dir and --index
 	MP4DB=""
 	METAPHLAN_DB_INDEX=""
@@ -376,6 +379,52 @@ read_database_locations() {
 
 skip_database() {
 	echo "WARNING: $2 is not set in config.txt; the $1 database is not installed." >&2
+}
+
+# DBDir may be shared by the MATAFILER4 installations of several users (one download for all). So
+# databases this installer downloads are made readable for everyone, and a version marker that
+# cannot be written (a folder of another user) does not stop the installer.
+share_database() {
+	chmod -R a+rX -- "$1" 2>/dev/null \
+		|| echo "NOTE: could not make all of $1 readable for other users (files of another owner?)."
+}
+
+write_marker() {
+	{ printf '%s\n' "$2" > "$1"; } 2>/dev/null \
+		|| echo "NOTE: could not write $1 (a database folder of another user?); the database is used as it is."
+}
+
+# version of a tool in an environment ("checkm2 --version", "gtdbtk --version"), else the fallback
+installed_tool_version() {
+	local version
+	version="$("$MAMBA_E" run -n "$1" "$2" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1)" || true
+	printf '%s\n' "${version:-$3}"
+}
+
+# CheckM2/GTDB-Tk database table: helpers/install/dbVersions.pl
+database_folder() {
+	perl "$INSTdir/dbVersions.pl" folder "$1" "$2" 2>/dev/null || printf '%s\n' "(unknown for $1 $2)"
+}
+
+# true unless the database at $3 is known to be for other versions of tool $1 (version $2)
+database_fits() {
+	local message status=0
+	message="$(perl "$INSTdir/dbVersions.pl" check "$1" "$2" "$3")" || status=$?
+	if ((status == 1)); then
+		echo "WARNING: $message" >&2
+		return 1
+	fi
+	((status == 0)) && echo "$message"
+	return 0
+}
+
+# an earlier, unversioned install of the same database is linked under the versioned name
+adopt_database() {
+	local message
+	if message="$(perl "$INSTdir/dbVersions.pl" adopt "$1" "$2")"; then
+		echo "$message"
+	fi
+	return 0
 }
 
 database_current() {
@@ -516,7 +565,7 @@ fi
 # before any environment is built, so that a config the pipeline cannot read stops the installer early
 read_database_locations "$MFdir/config.txt"
 echo "Databases go where config.txt puts them: Hostile ${HOSTILE_DB:-(not set)}, CheckM2 ${CM2_DIAMOND_DB:-(not set)}," \
-	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}"
+	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}, GTDB-Tk ${GTDBTK_DB:-(not set)}"
 
 handle_legacy_environments
 if ((CLEAN_INSTALL)); then
@@ -543,11 +592,16 @@ ensure_yoke
 
 if [[ -z "$HOSTILE_DB" ]]; then
 	skip_database Hostile hostileDB
+elif ((REFRESH_DATABASES == 0)) && [[ -s "$HOSTILE_DB/human-t2t-hla.mmi" ]]; then
+	# e.g. downloaded by another installation that shares DBDir
+	echo "Using existing Hostile human reference database in $HOSTILE_DB"
 elif "$MAMBA_E" run -n MF4 hostile --help >/dev/null 2>&1; then
 	echo "Installing/updating the Hostile human reference database in $HOSTILE_DB"
-	if ! ensure_writable_directory "$HOSTILE_DB" || ! retry_command "Hostile database download" 5 15 \
+	if ensure_writable_directory "$HOSTILE_DB" && retry_command "Hostile database download" 5 15 \
 		env HOSTILE_CACHE_DIR="$HOSTILE_DB" \
 		"$MAMBA_E" run -n MF4 hostile index fetch --name human-t2t-hla; then
+		share_database "$HOSTILE_DB"
+	else
 		echo "WARNING: Hostile database installation failed; continuing without updating it." >&2
 	fi
 fi
@@ -594,13 +648,18 @@ MP4_MARKER="$MP4DB/.mf4-metaphlan-version"
 MOTUS_MARKER="$MOTUSDB/.mf4-motus-version"
 MOTUS_VERSION_FILE="$MOTUSDB/db_mOTU/mOTUsv${MOTUS_DB_VERSION}.versions"
 
+CHECKM2_VERSION="$(installed_tool_version MF4checkm2 checkm2 "$CHECKM2_VERSION")"
 if [[ -z "$CM2_DIAMOND_DB" ]]; then
 	skip_database CheckM2 checkm2DB
 elif ! database_current "$CM2_MARKER" "$CHECKM2_VERSION"; then
-	if ((REFRESH_DATABASES == 0)) && [[ -f "$CM2_DIAMOND_DB" ]] && \
+	[[ -f "$CM2_DIAMOND_DB" ]] || adopt_database checkm2 "$CM2_DIAMOND_DB"
+	if ! database_fits checkm2 "$CHECKM2_VERSION" "$CM2_DIAMOND_DB"; then
+		echo "WARNING: not installing CheckM2 $CHECKM2_VERSION's database into a folder for another version." \
+			"Set checkm2DB in config.txt to [DBDir]/CM2/$(database_folder checkm2 "$CHECKM2_VERSION")/CheckM2_database/uniref100.KO.1.dmnd." >&2
+	elif ((REFRESH_DATABASES == 0)) && [[ -f "$CM2_DIAMOND_DB" ]] && \
 		"$MAMBA_E" run -n MF4checkm2 checkm2 database --setdblocation "$CM2_DIAMOND_DB"; then
 		echo "Using existing CheckM2 database at $CM2_DIAMOND_DB"
-		printf '%s\n' "$CHECKM2_VERSION" > "$CM2_MARKER"
+		write_marker "$CM2_MARKER" "$CHECKM2_VERSION"
 	elif [[ -z "$CM2DB" ]]; then
 		echo "WARNING: checkm2DB in config.txt ($CM2_DIAMOND_DB) is not in a CheckM2_database directory," \
 			"where 'checkm2 database --download' puts it; download the CheckM2 database there yourself." >&2
@@ -609,7 +668,8 @@ elif ! database_current "$CM2_MARKER" "$CHECKM2_VERSION"; then
 		if ensure_writable_directory "$CM2DB" && retry_command "CheckM2 database download" 5 15 \
 			"$MAMBA_E" run -n MF4checkm2 checkm2 database --download --path "$CM2DB"; then
 			if [[ -f "$CM2_DIAMOND_DB" ]]; then
-				printf '%s\n' "$CHECKM2_VERSION" > "$CM2_MARKER"
+				share_database "$CM2DB"
+				write_marker "$CM2_MARKER" "$CHECKM2_VERSION"
 			else
 				echo "WARNING: the CheckM2 download did not create $CM2_DIAMOND_DB (checkm2DB in config.txt);" \
 					"check the file name in ${CM2_DIAMOND_DB%/*}/ and set checkm2DB to it." >&2
@@ -623,14 +683,21 @@ fi
 if [[ -z "$MP4DB" ]]; then
 	skip_database MetaPhlAn metPhl2_db
 elif ! database_current "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"; then
-	echo "Installing MetaPhlAn $METAPHLAN_VERSION database $METAPHLAN_DB_INDEX in $MP4DB"
-	if ensure_writable_directory "$MP4DB" && retry_command "MetaPhlAn database download" 5 15 \
-		"$MAMBA_E" run -n MF4checkm2 metaphlan --install --db_dir "$MP4DB" --index "$METAPHLAN_DB_INDEX"; then
-		printf '%s\n' "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX" > "$MP4_MARKER"
+	if ((REFRESH_DATABASES == 0)) && [[ -f "$MP4DB/$METAPHLAN_DB_INDEX.pkl" ]]; then
+		# e.g. downloaded by another installation that shares DBDir
+		echo "Using existing MetaPhlAn database $METAPHLAN_DB_INDEX in $MP4DB"
+		write_marker "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"
 	else
-		echo "WARNING: MetaPhlAn database installation failed; continuing without updating it." >&2
-		if [[ -e "$MP4DB" ]]; then
-			stat -c 'MetaPhlAn database directory: mode=%A owner=%U group=%G path=%n' -- "$MP4DB" >&2 || true
+		echo "Installing MetaPhlAn $METAPHLAN_VERSION database $METAPHLAN_DB_INDEX in $MP4DB"
+		if ensure_writable_directory "$MP4DB" && retry_command "MetaPhlAn database download" 5 15 \
+			"$MAMBA_E" run -n MF4checkm2 metaphlan --install --db_dir "$MP4DB" --index "$METAPHLAN_DB_INDEX"; then
+			share_database "$MP4DB"
+			write_marker "$MP4_MARKER" "$METAPHLAN_VERSION:$METAPHLAN_DB_INDEX"
+		else
+			echo "WARNING: MetaPhlAn database installation failed; continuing without updating it." >&2
+			if [[ -e "$MP4DB" ]]; then
+				stat -c 'MetaPhlAn database directory: mode=%A owner=%U group=%G path=%n' -- "$MP4DB" >&2 || true
+			fi
 		fi
 	fi
 fi
@@ -640,7 +707,7 @@ if [[ -z "$MOTUSDB" ]]; then
 elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 	if ((REFRESH_DATABASES == 0)) && [[ -f "$MOTUS_VERSION_FILE" ]]; then
 		echo "Using existing mOTUs $MOTUS_DB_VERSION database at $MOTUSDB"
-		printf '%s\n' "$MOTUS_VERSION:$MOTUS_DB_VERSION" > "$MOTUS_MARKER"
+		write_marker "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"
 	else
 		echo "Installing mOTUs $MOTUS_VERSION database $MOTUS_DB_VERSION in $MOTUSDB"
 		motus_download=("$MAMBA_E" run -n MF4 motus downloadMGDB -db "$MOTUSDB")
@@ -649,12 +716,30 @@ elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 		fi
 		if ensure_writable_directory "$MOTUSDB" && retry_command "mOTUs database download" 5 15 \
 			"${motus_download[@]}" && [[ -f "$MOTUS_VERSION_FILE" ]]; then
-			printf '%s\n' "$MOTUS_VERSION:$MOTUS_DB_VERSION" > "$MOTUS_MARKER"
+			share_database "$MOTUSDB"
+			write_marker "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"
 		else
 			echo "WARNING: mOTUs database installation failed; continuing without updating it." >&2
 		fi
 	fi
 fi
+
+# GTDB-Tk data is installed with get_gtdb.pl (about 110 GB); here it is only checked
+if [[ -z "$GTDBTK_DB" ]]; then
+	echo "NOTE: GTDBtk_DB is not set in config.txt; MAG classification with GTDB-Tk needs it." >&2
+else
+	GTDBTK_VERSION="$(installed_tool_version MF4gtdbtk gtdbtk "$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)")"
+	[[ -d "$GTDBTK_DB" ]] || adopt_database gtdbtk "$GTDBTK_DB"
+	if [[ -d "$GTDBTK_DB" ]]; then
+		database_fits gtdbtk "$GTDBTK_VERSION" "$GTDBTK_DB" \
+			|| echo "WARNING: set GTDBtk_DB in config.txt to the $(database_folder gtdbtk "$GTDBTK_VERSION") data" \
+				"(helpers/install/get_gtdb.pl ... --tk split installs it)." >&2
+	else
+		echo "NOTE: no GTDB-Tk data at $GTDBTK_DB (GTDBtk_DB). GTDB-Tk $GTDBTK_VERSION needs the" \
+			"$(database_folder gtdbtk "$GTDBTK_VERSION") data; see the get_gtdb.pl command below."
+	fi
+fi
+
 ensure_environment MF4phylo "$INSTdir/phylo.yml"
 verify_environment_tools MF4phylo "$INSTdir/phylo.yml" "BGZF compression" bgzip
 
@@ -665,8 +750,11 @@ fi
 echo
 echo "How to download GTDB and GTDB-Tk databases"
 echo
-echo "These databases are required for MAG classification. For example:"
-echo "    helpers/install/get_gtdb.pl all -v 226 -t /path/to/download -d /path/to/extract/to --tk split"
+GTDB_RELEASE="$(database_folder gtdbtk "${GTDBTK_VERSION:-$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)}" | sed -n 's/^v[0-9.]*_r\([0-9]*\).*/\1/p')"
+GTDB_RELEASE="${GTDB_RELEASE:-226}"
+echo "These databases are required for MAG classification. For example (GTDB-Tk data into"
+echo "gtdb/$(database_folder gtdbtk "${GTDBTK_VERSION:-$(yml_pin "$INSTdir/GTDBTK.yml" gtdbtk)}")/ of the -d directory):"
+echo "    helpers/install/get_gtdb.pl all -v $GTDB_RELEASE -t /path/to/download -d <DBDir>/MarkerG/GTDB_r${GTDB_RELEASE}_MGTK --tk split"
 echo "Run 'helpers/install/get_gtdb.pl -h' for all options."
 echo
 echo "How to download the eggNOG-mapper database"

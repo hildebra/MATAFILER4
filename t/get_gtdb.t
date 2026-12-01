@@ -168,8 +168,8 @@ ok(!-e "$mg/arc", 'temporary arc directory removed');
 is(slurp("$out226/gtdb_r226_lineageGTDB.tab"), $LIN, 'r226 lineage table');
 is(slurp("$out226/gtdb_r226_clustering.tab"), $CLUST226, 'r226 clustering table lists every accession');
 is(slurp("$mg/GTDBmg.tax"), $MGTAX, 'r226 GTDBmg.tax');
-is(slurp("$out226/gtdb/gtdbtk_dummy/aa/aa.txt"), slurp_member('aa/aa.txt'), 'GTDB-Tk split parts extracted (aa)');
-ok(-f "$out226/gtdb/gtdbtk_dummy/$_/$_.txt", "GTDB-Tk file $_ extracted") for qw(ab ac);
+is(slurp("$out226/gtdb/v2.4_r226/aa/aa.txt"), slurp_member('aa/aa.txt'), 'GTDB-Tk split parts extracted (aa)');
+ok(-f "$out226/gtdb/v2.4_r226/$_/$_.txt", "GTDB-Tk file $_ extracted") for qw(ab ac);
 ok(-e "$out226/gtdb/.tk.finished", 'GTDB-Tk completion flag');
 my $dm = slurp("$out226/meta.json");
 like($dm, qr/\A\{\n    "version": 226\.0,\n.*\n    "summary": "GTDB formatted for MATAFILER using get_gtdb\.pl"\n\}\z/s, 'extraction meta.json has no dir/tk');
@@ -181,7 +181,7 @@ like($readme, qr/^GTDBPath\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/markerGenes\/$/m
 like($readme, qr/^GTDB_GTDB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb_r226_lineageGTDB\.tab$/m, 'README GTDB_GTDB line');
 like($readme, qr/^GTDB_lnks\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb_r226_clustering\.tab$/m, 'README GTDB_lnks line');
 like($readme, qr/^get_gtdb\.pl configure -d \Q$out226\E$/m, 'README names get_gtdb.pl configure');
-like($readme, qr/^GTDBtk_DB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb\/gtdbtk_dummy$/m, 'README GTDBtk_DB points to the release directory');
+like($readme, qr/^GTDBtk_DB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb\/v2.4_r226$/m, 'README GTDBtk_DB points to the versioned release directory');
 unlike($readme, qr/GTDBtk_mash/, 'no mash line for GTDB-Tk >= 2.5');
 like($readme, qr/between 2\.4\.1 and 2\.6\.1 .*'MF4gtdbtk'.*\n\nmicromamba install --name MF4gtdbtk gtdbtk==2\.6\.1\n\z/s, 'README GTDB-Tk install hint');
 like($r->{out}, qr/\Q$readme\E\n\nThese instructions were also written to:\n\Q$out226\E\/README\.txt\n\z/, 'instructions printed');
@@ -219,7 +219,7 @@ my $tag = '#Updated by get_gtdb.pl';
 like($new, qr/^GTDBPath\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/markerGenes\t\Q$tag\E$/m, 'GTDBPath updated with [DBDir]');
 like($new, qr/^GTDB_GTDB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb_r226_lineageGTDB\.tab\t\Q$tag\E$/m, 'GTDB_GTDB updated');
 like($new, qr/^GTDB_lnks\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb_r226_clustering\.tab\t\Q$tag\E$/m, 'GTDB_lnks updated');
-like($new, qr/^GTDBtk_DB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb\/gtdbtk_dummy\t\Q$tag\E$/m, 'GTDBtk_DB updated to the release directory');
+like($new, qr/^GTDBtk_DB\t\[DBDir\]\/MarkerG\/GTDB_r226_MGTK\/gtdb\/v2.4_r226\t\Q$tag\E$/m, 'GTDBtk_DB updated to the versioned release directory');
 unlike($new, qr/^GTDBtk_mash/m, 'no active GTDBtk_mash line for GTDB-Tk >= 2.5');
 my @orig_l = split /\n/, $orig_cfg, -1;
 my @new_l = split /\n/, $new, -1;
@@ -262,9 +262,9 @@ like(slurp("$dl214/meta.json"), qr/"bac_markers": "\Q${BASE}\E\/release214\/214\
 is(slurp("$out214/gtdb_r214_lineageGTDB.tab"), $LIN, 'r214 lineage table');
 is(slurp("$out214/gtdb_r214_clustering.tab"), '', 'r214 clustering only lists representatives (none in stubs)');
 ok(!-e "$out214/markerGenes/GTDBmg.tax", 'no GTDBmg.tax before r226');
-ok(-f "$out214/gtdb/gtdbtk_dummy/ab/ab.txt", 'full GTDB-Tk package extracted');
+ok(-f "$out214/gtdb/v2.1_r214/ab/ab.txt", 'full GTDB-Tk package extracted');
 my $readme214 = slurp("$out214/README.txt");
-like($readme214, qr/^GTDBtk_mash\t\[DBDir\]\/MarkerG\/GTDB_r214_MGTK\/gtdb\/gtdbtk_dummy\/mashD$/m, 'mash line for GTDB-Tk < 2.5');
+like($readme214, qr/^GTDBtk_mash\t\[DBDir\]\/MarkerG\/GTDB_r214_MGTK\/gtdb\/v2.1_r214\/mashD$/m, 'mash line for GTDB-Tk < 2.5');
 like($readme214, qr/between 2\.1\.0 and 2\.3\.2 .*gtdbtk==2\.3\.2\n\z/s, 'r214 GTDB-Tk version');
 like($readme214, qr/This is in \Q$mf4b\E\/Mods\/config_DBs\.txt/, 'README uses MGTKDIR when MF4DIR is unset');
 
@@ -274,8 +274,8 @@ like($r->{err}, qr/will use absolute paths/, 'database outside DBDir uses absolu
 like($r->{err}, qr/config\.txt defines GTDBPath, which override/, 'user config override reported');
 my $abs = Cwd::realpath($out214);
 is(slurp("$mf4b/Mods/config_DBs.txt"), "#DBs\n"
-	. "GTDBtk_mash\t$abs/gtdb/gtdbtk_dummy/mashD\t$tag\n"
-	. "GTDBtk_DB\t$abs/gtdb/gtdbtk_dummy\t$tag\n"
+	. "GTDBtk_mash\t$abs/gtdb/v2.1_r214/mashD\t$tag\n"
+	. "GTDBtk_DB\t$abs/gtdb/v2.1_r214\t$tag\n"
 	. "GTDBPath\t$abs/markerGenes\t$tag\n"
 	. "Other\tkeep\r\n\n"
 	. "GTDB_GTDB\t$abs/gtdb_r214_lineageGTDB.tab\t$tag\n"
@@ -286,6 +286,7 @@ is(slurp("$mf4b/Mods/config_DBs.txt"), "#DBs\n"
 my $fake_repo = "$tmp/repo";
 make_path("$fake_repo/helpers/install", "$fake_repo/Mods");
 copy($script, "$fake_repo/helpers/install/get_gtdb.pl") or die;
+copy("$root/helpers/install/dbVersions.pl", "$fake_repo/helpers/install/dbVersions.pl") or die; # its table
 spew("$fake_repo/Mods/config_DBs.txt", "GTDBPath\t/old\nGTDBtk_mash\t/old/mashD\n");
 $r = run_gtdb({ _script => "$fake_repo/helpers/install/get_gtdb.pl" }, 'configure', '-d', $out226);
 is($r->{exit}, 0, 'configure via script location succeeds') or diag($r->{err});
@@ -437,7 +438,7 @@ ok(-e "$tmp/dlw/.download.finished", 'download completion flag');
 $r = run_gtdb({}, 'extract', '-t', "$tmp/dlw", '-d', "$tmp/outw");
 is($r->{exit}, 0, 'extract of the wget download succeeds') or diag($r->{err});
 is(slurp("$tmp/outw/gtdb_r226_clustering.tab"), $CLUST226, 'clustering from downloaded files');
-ok(-f "$tmp/outw/gtdb/gtdbtk_dummy/ac/ac.txt", 'GTDB-Tk data from downloaded parts');
+ok(-f "$tmp/outw/gtdb/v2.4_r226/ac/ac.txt", 'GTDB-Tk data from downloaded parts');
 
 # pigz code path (the MF4 environments ship pigz): a shim delegating to gzip
 my $pigzbin = "$tmp/pigzbin";

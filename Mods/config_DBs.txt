@@ -32,12 +32,14 @@ protal_db
 metPhl2_db	[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503
 ## Parent directory containing db_mOTU/; installer.sh downloads it here.
 motus2_DB	[DBDir]/mOTUs
-checkm2DB	[DBDir]/CM2/CheckM2_database/uniref100.KO.1.dmnd	#where helpers/install/installer.sh downloads it
+## CheckM2 and GTDB-Tk databases sit in folders named by tool version line and database
+## (helpers/install/dbVersions.pl), so installations of different versions can share one DBDir.
+checkm2DB	[DBDir]/CM2/v1.1_db3/CheckM2_database/uniref100.KO.1.dmnd	#CheckM2 >= 1.1.0; installer.sh downloads it here
 
 
 #DBs for official GTDBtk scripts
 #GTDBtk_DB	[DBDir]/GTDBtk_ref/
-GTDBtk_DB	[DBDir]//MarkerG/GTDB_r226_MGTK/gtdb/release226/	#Updated by get_gtdb.pl
+GTDBtk_DB	[DBDir]/MarkerG/GTDB_r226_MGTK/gtdb/v2.4_r226	#GTDB-Tk 2.4.1-2.6.1; get_gtdb.pl --tk extracts it here #Updated by get_gtdb.pl
 #GTDBtk_mash	[DBDir]//MarkerG/GTDB_r207v2_MF/gtdb/mashD	#Updated by get_gtdb.pl #Updated by get_gtdb.pl
 #this is used for GTDB python script from Joachim and MAG->GTDB marker gene tasks.. independent of GTDBtk version
 GTDBtk_skani	[DBDir]/GTDBtk/Skani/

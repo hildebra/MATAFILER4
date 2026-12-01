@@ -79,6 +79,12 @@
 #     GTDB-Tk release subdirectory from gtdb/ (the Python picked an arbitrary
 #     subdirectory of the output directory). --debug is accepted before or
 #     after the subcommand.
+# 15. GTDB-Tk data goes to gtdb/<folder>, named by GTDB-Tk version line and
+#     release (gtdb/v2.4_r226, from dbVersions.pl), so that one DBDir can hold
+#     the data of several GTDB-Tk versions and be shared by installations;
+#     data of earlier runs (gtdb/release226) is linked, not moved. configure
+#     warns when the GTDB-Tk in MF4gtdbtk cannot use the release, and output
+#     is made readable for all users.
 
 use strict;
 use warnings;
@@ -578,17 +584,15 @@ BEGIN { *log_info = \&main::log_info; *log_warn = \&main::log_warn;
 	*log_error = \&main::log_error; *log_debug = \&main::log_debug; }
 
 # DEVIATION 7: compatibility table from the GTDB-Tk documentation
-# (https://ecogenomics.github.io/GTDBTk/installing/index.html, 2026-09-25).
-# The Python had 226/220 => 2.4.0-2.5.2 and no 232.
-our @GTDBTK_VERSIONS = (
-	[232.0, '2.7.0', 'Current'],
-	[226.0, '2.4.1', '2.6.1'],
-	[220.0, '2.4.0', '2.6.1'],
-	[214.0, '2.1.0', '2.3.2'],
-	[207.2, '2.1.0', '2.3.2'],
-	[207.0, '2.0.0', '2.0.0'],
-	[202.0, '1.5.0', '1.7.0'],
-);
+# (https://ecogenomics.github.io/GTDBTk/installing/index.html). The Python had 226/220 => 2.4.0-2.5.2
+# and no 232. The table is kept once, in dbVersions.pl (also used by installer.sh and -checkInstall),
+# with the folder name of each release's GTDB-Tk data: gtdb/v<GTDB-Tk major.minor>_r<release>/.
+require "$main::SCRIPT_DIR/dbVersions.pl";
+our @GTDBTK_VERSIONS = do {
+	no warnings 'once';
+	map { [$_->{release}, $_->{min}, ($_->{max} eq '' ? 'Current' : $_->{max}), $_->{db}] }
+		@{ $MF4DBVersions::DATABASES{gtdbtk} };
+};
 
 our $DEFAULT_BASE_URL = 'https://data.ace.uq.edu.au/public/gtdb/data/releases/';
 
@@ -863,6 +867,7 @@ sub _extract_tk {
 		log_debug('Source: %s', $src);
 		main::run_checked("Extraction of $src", 'tar', _tar_decompress_opt($src), '-xf', $src, '-C', $dest);
 	}
+	$self->_version_tk_dir($dest, rename => 1);
 	log_info('GTDBtk extraction complete');
 	main::write_text($finished, main::py_now());
 }
@@ -973,6 +978,57 @@ sub required_gtdbtk {
 	return undef;
 }
 
+# Folder of this release's GTDB-Tk data inside gtdb/ (e.g. v2.4_r226), undef for unknown releases.
+# Named by GTDB-Tk version line and release, so that one DBDir can hold the data of several GTDB-Tk
+# versions and be shared by MATAFILER4 installations of different users.
+sub tk_folder {
+	my ($self) = @_;
+	my ($e) = grep { $_->[0] == $self->{version} } @GTDBTK_VERSIONS;
+	return $e ? MF4DBVersions::folder_name('gtdbtk', $e->[3]) : undef;
+}
+
+# Gives the extracted release directory (gtdb/release226 in GTDB-Tk's archives) its versioned name:
+# renamed right after extraction; an existing one (earlier runs, perhaps used by other installations)
+# keeps its name and is linked under the versioned one.
+sub _version_tk_dir {
+	my ($self, $gtdb, %o) = @_;
+	my $folder = $self->tk_folder;
+	return unless defined $folder && -d $gtdb;
+	my $want = main::join_path($gtdb, $folder);
+	return if -e $want;
+	opendir my $dh, $gtdb or die "Cannot read $gtdb: $!\n";
+	my @sub = sort grep { !/^\./ && !-l main::join_path($gtdb, $_) && -d main::join_path($gtdb, $_) } readdir $dh;
+	closedir $dh;
+	return unless @sub == 1;
+	my $from = main::join_path($gtdb, $sub[0]);
+	if ($o{rename}) {
+		rename $from, $want or die "Cannot rename $from to $want: $!\n";
+		log_info('GTDB-Tk data is in %s', $want);
+	} else {
+		symlink $sub[0], $want or die "Cannot link $want to $from: $!\n";
+		log_info('Linked %s to the existing GTDB-Tk data in %s', $want, $from);
+	}
+}
+
+# Warns when the GTDB-Tk installed in MF4gtdbtk cannot use this release (silent without the environment)
+sub check_installed_gtdbtk {
+	my ($self) = @_;
+	my $folder = $self->tk_folder // return;
+	my $mamba = (defined $ENV{MAMBA_EXE} && length $ENV{MAMBA_EXE}) ? $ENV{MAMBA_EXE} : 'micromamba';
+	return unless main::program_avail($mamba) || -x $mamba;
+	my ($st, $out, $err) = main::run_capture($mamba, 'run', '-n', $GTDBTK_ENV, 'gtdbtk', '--version');
+	my ($installed) = (($out // '') . ($err // '')) =~ /(\d+\.\d+(?:\.\d+)?)/;
+	return unless $st == 0 && defined $installed;
+	my ($db) = $folder =~ /_(r\w+)$/;
+	if (grep { $_->{db} eq $db } MF4DBVersions::databases_for('gtdbtk', $installed)) {
+		log_info('GTDB-Tk %s in %s can use GTDB release %s (%s).', $installed, $GTDBTK_ENV, $self->v0, $folder);
+	} else {
+		log_warn('GTDB-Tk %s in %s cannot use GTDB release %s: it needs %s. Install a matching GTDB-Tk '
+			. '(--install-tk) or the matching GTDB release.', $installed, $GTDBTK_ENV, $self->v0,
+			MF4DBVersions::folder_for('gtdbtk', $installed) // 'a release not in dbVersions.pl');
+	}
+}
+
 # GTDB-Tk version this release is configured for: the lowest compatible one
 # if the maximum is "Current" (no guarantee this table is up to date),
 # otherwise the highest compatible one.
@@ -1014,6 +1070,9 @@ sub extract {
 	# DEVIATION 9: "skip" means skip
 	$self->_extract_tk(main::join_path($dest, 'gtdb'), $files, $tk) if $tk ne 'skip';
 	$self->_processing_metadata($dest);
+	# a DBDir may be shared by the MATAFILER4 installations of several users
+	my ($st) = main::run_capture('chmod', '-R', 'a+rX', $dest);
+	log_warn('Could not make all of %s readable for other users.', $dest) if $st != 0;
 }
 
 sub ask_config_update {
@@ -1045,10 +1104,12 @@ sub ask_config_update {
 	return $x eq 'yes';
 }
 
-# Directory for GTDBtk_DB: gtdb/<release> when exactly one subdirectory exists.
+# Directory for GTDBtk_DB: the versioned folder (gtdb/v2.4_r226) when present, else gtdb/<release>
+# when exactly one subdirectory exists.
 sub _tk_data_dir {
-	my ($gtdb) = @_;
+	my ($gtdb, $folder) = @_;
 	return undef unless -d $gtdb;
+	return main::join_path($gtdb, $folder) if defined $folder && -d main::join_path($gtdb, $folder);
 	opendir my $dh, $gtdb or die "Cannot read $gtdb: $!\n";
 	my @sub = sort grep { !/^\./ && -d main::join_path($gtdb, $_) } readdir $dh;
 	closedir $dh;
@@ -1102,7 +1163,9 @@ sub update_config {
 		GTDB_lnks => $self->clustering_file($out_res),
 	);
 	# DEVIATION 5
-	my $tk_dir = _tk_data_dir(main::join_path($out_res, 'gtdb'));
+	$self->_version_tk_dir(main::join_path($out_res, 'gtdb'));
+	my $tk_dir = _tk_data_dir(main::join_path($out_res, 'gtdb'), $self->tk_folder);
+	$self->check_installed_gtdbtk if defined $tk_dir;
 	if (defined $tk_dir) {
 		$to_change{GTDBtk_DB} = $tk_dir;
 		$to_change{GTDBtk_mash} = main::join_path($tk_dir, 'mashD');
@@ -1238,7 +1301,7 @@ sub _gtdbtk_instructions {
 			. "micromamba install --name $GTDBTK_ENV gtdbtk==ver";
 	my $tk_db;
 	if ($tk && $tk ne 'skip') {
-		my $sub = _tk_data_dir(main::join_path($dest, 'gtdb'));
+		my $sub = _tk_data_dir(main::join_path($dest, 'gtdb'), $self->tk_folder);
 		my $suffix = (defined $sub && $sub ne main::join_path($dest, 'gtdb'))
 			? '/' . main::basename($sub) : '';
 		$tk_db = "GTDBtk requires release specific databases. These have been "
@@ -1249,19 +1312,22 @@ sub _gtdbtk_instructions {
 			. "GTDBtk_DB\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdb$suffix"
 			. ($no_mash ? '' : "\nGTDBtk_mash\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdb$suffix/mashD");
 	} else {
+		my $folder = $self->tk_folder // "release$v";
 		$tk_db = "GTDBtk requires release specific databases. These were not "
 			. "downloaded by this script. \n"
 			. "Please see https://ecogenomics.github.io/GTDBTk/installing/"
 			. "index.html#gtdb-tk-reference-data for how to download this "
-			. "data. \n"
-			. "Additionally, GTDBtk has a script which will download the "
-			. "most current version, 'download-db.sh'. \n\n"
+			. "data, and extract it to\n\n"
+			. "<DBDir>/MarkerG/GTDB_r${v}_MGTK/gtdb/$folder\n\n"
+			. "GTDBtk's own script 'download-db.sh' downloads the most current "
+			. "version into the GTDB-Tk environment (usually your home directory) "
+			. "unless it is given a directory with -d.\n\n"
 			. "Once you have downloaded the correct version, you must update "
 			. "config_DBs.txt. This is "
 			. "in $mf4/Mods/config_DBs.txt.\n"
 			. "Update the line" . ($no_mash ? '' : 's') . ":\n\n"
-			. "GTDBtk_DB\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdbtk"
-			. ($no_mash ? '' : "\nGTDBtk_mash\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdbtk/mashD");
+			. "GTDBtk_DB\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdb/$folder"
+			. ($no_mash ? '' : "\nGTDBtk_mash\t[DBDir]/MarkerG/GTDB_r${v}_MGTK/gtdb/$folder/mashD");
 	}
 	return "$tk_db\n\n$tk_inst";
 }
