@@ -92,6 +92,11 @@ sub checkProg($ $ $){
 # CheckM2 and GTDB-Tk need databases that match their version (table in helpers/install/dbVersions.pl).
 # Reports, never stops: a missing or unsuitable database only matters to runs that use the tool.
 sub checkDatabaseVersions{
+	my $dbDir = getProgPaths("DBDir",0);
+	if ($dbDir eq "" || $dbDir !~ m{^/} || !-d $dbDir){
+		print "\nWARNING: DBDir in the MATAFILER config is '$dbDir', not an existing directory: the databases "
+			. "are looked up below it. Set DBDir and rerun helpers/install/installer.sh.\n";
+	}
 	my $helper = getProgPaths("MFLRDir") . "/helpers/install/dbVersions.pl";
 	return unless -e $helper;
 	require $helper;

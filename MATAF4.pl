@@ -274,7 +274,9 @@ sub createConsSNPandSVs;
 #       which database and is checked by installer.sh, get_gtdb.pl and -checkInstall; DBDir can be shared.
 #4.2.5: 01.12.26: database folders are named by database version only (CM2/db_v3, gtdb/r226), one copy
 #       for every tool version that can use it; mOTUs also in a versioned folder (mOTUs/db_v4.1).
-my $MATFILER_ver = "4.2.5";
+#4.2.6: 02.12.26: installer.sh stops unless DBDir (config.txt) is the absolute path of an existing directory,
+#       and warns when it is not writable or in the home/MATAFILER4 directory; -checkInstall warns too.
+my $MATFILER_ver = "4.2.6";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

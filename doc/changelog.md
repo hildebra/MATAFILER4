@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-02 — MATAF4 4.2.6: the installer needs a proper DBDir
+
+- **Problem:** the installer ran whatever `DBDir` said. The template's `$MF4DIR/data/DBs/` puts about 200 GB of databases into the MATAFILER4 directory, usually in a small home directory, and a missing, relative or misspelt `DBDir` only showed up when a download or a run failed.
+- **Installer:** before anything is built, `DBDir` from `config.txt` (read like the pipeline does, `$VAR`s expanded) must be set, absolute and an existing directory; otherwise the installer stops and says how to fix it (for a missing directory: set `DBDir` or `mkdir -p` it). It warns when `DBDir` is not writable for the user (databases already there are used, missing ones cannot be downloaded) and when it lies in the home or MATAFILER4 directory. A newly created `config.txt` points the user to `DBDir` first.
+- `MATAF4.pl -checkInstall` warns about a `DBDir` that is not an existing directory.
+- Docs: `docs/install.md` (Basic installation: choosing `DBDir`).
+- Tests: `t/installer_database_paths.t` (unset, relative, missing and unset-variable `DBDir` stop the installer; an existing one is accepted; a warning for one in the MATAFILER4 directory).
+
 ## 2026-12-01 — MATAF4 4.2.5: database folders named by database version; mOTUs versioned
 
 - **Problem:** 4.2.4 named the CheckM2 and GTDB-Tk folders after the tool version line as well (`CM2/v1.1_db3`, `gtdb/v2.4_r226`). The mOTUs database stayed unversioned (`[DBDir]/mOTUs/db_mOTU`), although mOTUs 4.0 and 4.1 use different databases.

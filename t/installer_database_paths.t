@@ -110,6 +110,53 @@ is($loc{MP4DB}, '', 'a MetaPhlAn entry without a directory gives no --db_dir');
 isnt($rc, 0, 'an unreadable config stops the installer');
 like($out, qr/Cannot read the database locations from \Q$root\E\/missing\.cfg/, 'and says which config');
 
+# The installer does not run without DBDir: set, absolute, an existing directory
+my $dirFns = '';
+for my $name (qw(die check_database_dir)) {
+	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
+	$dirFns .= $1;
+}
+my $dirScript = "$root/dbdir.sh";
+write_file($dirScript, join "\n", 'set -Eeuo pipefail', "INSTdir='$repo/helpers/install'", "MFdir='$root/MF4'",
+	$dirFns, 'check_database_dir "$1"', 'echo "DB_DIR=$DB_DIR"', '');
+sub dbdir_run {
+	my ($cfg, %env) = @_;
+	local @ENV{keys %env} = values %env;
+	my $o = `bash "$dirScript" "$cfg" 2>&1`;
+	return ($? >> 8, $o);
+}
+my $home = "$root/home";
+system('mkdir', '-p', "$shared", "$root/MF4/data/DBs", $home) == 0 or die;
+
+my $noDB = "$root/nodbdir.cfg";
+write_file($noDB, join '', map { "$_\n" } "MFLRDir\t\$MF4DIR", "CONDcmd\tmicromamba",
+	"CONDA\teval \"\$([CONDcmd] shell hook -s bash)\"", "Rscript\tRscript");
+($rc, $out) = dbdir_run($noDB, HOME => $home);
+isnt($rc, 0, 'the installer stops when DBDir is not set');
+like($out, qr/DBDir is not set correctly in .*nodbdir\.cfg/, 'and says so');
+unlike($out, qr/DB_DIR=/, 'before anything else runs');
+
+($rc, $out) = dbdir_run(site_config('relative.cfg', 'DBs/here'), HOME => $home);
+isnt($rc, 0, 'the installer stops on a relative DBDir');
+like($out, qr/not an absolute path/, 'and says so');
+
+($rc, $out) = dbdir_run(site_config('missing.cfg', "$root/no/such/dir"), HOME => $home);
+isnt($rc, 0, 'the installer stops when DBDir does not exist');
+like($out, qr/which does not exist.*mkdir -p \Q$root\E\/no\/such\/dir/s, 'and says how to create it');
+
+($rc, $out) = dbdir_run(site_config('unsetvar.cfg', '$MF4_NO_SUCH_VARIABLE/DBs'), HOME => $home);
+isnt($rc, 0, 'the installer stops when DBDir uses an unset variable');
+like($out, qr/MF4_NO_SUCH_VARIABLE/, 'and names it');
+
+($rc, $out) = dbdir_run($config, HOME => $home);
+is($rc, 0, 'an existing absolute DBDir is accepted') or diag($out);
+like($out, qr/^DB_DIR=\Q$shared\E$/m, 'and is set');
+unlike($out, qr/WARNING/, 'without warnings outside the home and MATAFILER4 directories');
+
+($rc, $out) = dbdir_run(site_config('inhome.cfg', "$root/MF4/data/DBs/"), HOME => $home);
+is($rc, 0, 'a DBDir in the MATAFILER4 directory is accepted');
+like($out, qr/WARNING: DBDir .* is in your home or MATAFILER4 directory/, 'with a warning about its size');
+
 # A DBDir shared by several installations: version checks, links instead of moves, markers of other users
 my $shareFns = '';
 for my $name (qw(write_marker database_fits adopt_database database_folder)) {

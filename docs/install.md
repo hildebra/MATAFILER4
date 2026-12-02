@@ -42,6 +42,21 @@ Run the installer:
 bash helpers/install/installer.sh
 ```
 
+The first run creates `config.txt` (a link to `Mods/MATAFILERcfg.txt`) and stops unless its
+`DBDir` is the absolute path of an existing directory: all databases go below it (about 200 GB,
+GTDB-Tk data alone about 110 GB). Choose a directory with enough space, for example project
+storage or a database directory shared with other users' installations (see
+[Database versions and a shared database directory](#database-versions-and-a-shared-database-directory)),
+set `DBDir` to it in `config.txt`, and run the installer again:
+
+```text
+DBDir	/path/to/shared/MF4_DBs/
+```
+
+The installer warns when `DBDir` is not writable for you (databases already there are used,
+missing ones cannot be downloaded) or lies in your home or MATAFILER4 directory.
+`MATAF4.pl -checkInstall` also warns about a `DBDir` that is not an existing directory.
+
 The first installation can take a long time because several environments and databases are created or downloaded.
 
 The environments need about 12 GB, plus the package cache while they are built (see [Disk space](#disk-space)). The GPU binner GenomeFace (`-Binner 4`) needs another 9 GB and is installed only on request:

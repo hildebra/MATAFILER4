@@ -342,6 +342,37 @@ ensure_optional_environment() {
 	return 0
 }
 
+# DBDir (config.txt) holds all databases, about 200 GB, possibly shared by several installations. The
+# installer does not run without it: it must be set to the absolute path of an existing directory.
+# Sets DB_DIR.
+check_database_dir() {
+	local config=$1 value
+	command -v perl >/dev/null 2>&1 || die "perl could not be found in PATH."
+	if ! value="$(perl "$INSTdir/configPath.pl" "$config" DBDir 2>&1)"; then
+		die "DBDir is not set correctly in $config: ${value##*$'\n'}
+Set DBDir to an existing directory for the databases (about 200 GB; it can be shared with other users' installations) and rerun the installer."
+	fi
+	DB_DIR="${value%/}"
+	if [[ -z "$DB_DIR" ]]; then
+		die "DBDir is not set in $config. Set it to an existing directory for the databases (about 200 GB; it can be shared with other users' installations) and rerun the installer."
+	fi
+	if [[ "$DB_DIR" != /* ]]; then
+		die "DBDir in $config is '$DB_DIR', not an absolute path. Set it to an existing directory for the databases and rerun the installer."
+	fi
+	if [[ ! -d "$DB_DIR" ]]; then
+		die "DBDir in $config is $DB_DIR, which does not exist. Set DBDir to an existing directory for the databases (about 200 GB; it can be shared with other users' installations), or create this one (mkdir -p $DB_DIR), and rerun the installer."
+	fi
+	echo "Databases are kept in DBDir $DB_DIR"
+	if [[ ! -w "$DB_DIR" ]]; then
+		echo "WARNING: DBDir $DB_DIR is not writable for you: databases already there are used, missing ones cannot be downloaded." >&2
+	fi
+	case "$DB_DIR/" in
+		"${MFdir%/}"/*|"${HOME%/}"/*)
+			echo "WARNING: DBDir $DB_DIR is in your home or MATAFILER4 directory. The databases need about 200 GB" \
+				"(GTDB-Tk data alone about 110 GB); a project or shared directory is usually better." >&2 ;;
+	esac
+}
+
 # The databases go where the pipeline looks for them: the config keys hostileDB, checkm2DB, metPhl2_db,
 # motus2_DB and GTDBtk_DB, read from the MATAFILER config (by default under DBDir). Never inside an
 # environment. Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory), METAPHLAN_DB, MP4DB
@@ -553,7 +584,7 @@ if [[ ! -e "$MFdir/config.txt" ]]; then
 		cp -- "$MFdir/Mods/config.old" "$MFdir/Mods/MATAFILERcfg.txt"
 	fi
 	ln -s -- "$MFdir/Mods/MATAFILERcfg.txt" "$MFdir/config.txt"
-	echo "Created config.txt. Please review its local paths."
+	echo "Created config.txt. Please review its local paths, first of all DBDir (where the databases go)."
 fi
 
 if find_in_bashrc "##------------> MG-TK ADDED"; then
@@ -569,6 +600,7 @@ if ! find_in_bashrc "##------------> MF4 ADDED"; then
 fi
 
 # before any environment is built, so that a config the pipeline cannot read stops the installer early
+check_database_dir "$MFdir/config.txt"
 read_database_locations "$MFdir/config.txt"
 echo "Databases go where config.txt puts them: Hostile ${HOSTILE_DB:-(not set)}, CheckM2 ${CM2_DIAMOND_DB:-(not set)}," \
 	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}, GTDB-Tk ${GTDBTK_DB:-(not set)}"
