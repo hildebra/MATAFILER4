@@ -284,7 +284,9 @@ sub createConsSNPandSVs;
 #       environment instead of stopping MATAFILER.
 #4.2.10: 02.12.26: -checkInstall reads the mOTUs, CheckM2 and GTDB-Tk versions from conda-meta instead of
 #       starting each tool with --version (CheckM2 alone took minutes).
-my $MATFILER_ver = "4.2.10";
+#4.2.11: 02.12.26: an empty last member of an assembly group no longer starts the co-assembly before the
+#       other members registered their reads (MEGAHIT "No read inputs" stopped MATAFILER); all-empty groups close.
+my $MATFILER_ver = "4.2.11";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -1740,6 +1742,23 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 				print "Deferring shared assembly release until terminal input staging for $curSmpl is finished\n";
 				add2SampleDeps(\@sampleDeps, [$jdep]);
 				delete $loopSampleCompleted{$JNUM};
+				MFnext($smplLockF, \@sampleDeps, $JNUM, $QSBoptHR);
+				loop2C_check($cAssGrp, \@sampleDeps);
+				next;
+			}
+			my $releaseState = sharedAssemblyReleaseState($cAssGrp);
+			if ($releaseState eq 'defer' && deferLoopProducerWave(
+					'assembly-group input preparation', $AsGrps{$cAssGrp}{SeqClnDeps},
+					$smplLockF, $cAssGrp, \@sampleDeps,
+			)) { next; }
+			if ($releaseState eq 'empty') {
+				print "All members of assembly group $cAssGrp are empty; no shared assembly\n";
+				$finalizeEmptySample->(cleaned_empty => $cleanedEmpty, input_dependency => $jdep);
+				next;
+			}
+			if ($releaseState eq 'wait') {
+				print "No member of assembly group $cAssGrp registered reads in this pass; "
+					."leaving terminal sample $curSmpl open for a later release\n";
 				MFnext($smplLockF, \@sampleDeps, $JNUM, $QSBoptHR);
 				loop2C_check($cAssGrp, \@sampleDeps);
 				next;
@@ -3562,6 +3581,18 @@ sub loop2C_check(){
 
 		}
 	}
+}
+
+# What a terminally empty last member of an assembly group does with the shared assembly:
+# 'defer' (the other members' read preparation is pending, their reads come on a later loop pass),
+# 'empty' (every member is empty: nothing to assemble), 'wait' (no member registered reads in this
+# pass, e.g. their jobs still run), 'release' (start the assembly from the registered reads)
+sub sharedAssemblyReleaseState {
+	my ($grp) = @_;
+	return 'defer' if $runOptions{loopCount} && normalise_job_dependencies($AsGrps{$grp}{SeqClnDeps}) ne '';
+	return 'release' if %{$AsGrps{$grp}{CleanSeqs} || {}};
+	return 'empty' unless grep { /\S/ && !-e "$_/SMPL.empty" } split /\n/, ($AsGrps{$grp}{AssemblSmplDirs} // '');
+	return 'wait';
 }
 
 sub deferGroupAssemblyForClosedMembers {

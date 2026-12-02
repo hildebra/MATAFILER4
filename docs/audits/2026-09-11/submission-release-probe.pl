@@ -32,7 +32,14 @@ my %checkpointNames = (preAssemblyDone=>'pre.done', assemblyDone=>'final.done');
 my %MFopt = (DoAssembly=>5,DoMetaBat2=>4,useBinnerScratch=>1);
 my %AsGrps = (g => {CntAss=>2,AssemblSmplDirs=>"/fixture/first\n/fixture/empty\n",
     PostAssemblCmd=>'mapping command',PostClnCmd=>'statistics command',PostConsCmd=>'variant command',
-    MapDeps=>'',BinDeps=>'',SeqClnDeps=>'run100'});
+    MapDeps=>'',BinDeps=>'',SeqClnDeps=>'run100',CleanSeqs=>{first=>{}}});
+# default: no -loopTillComplete, the assembly waits on the cleaning jobs (run100). MF4_PROBE_LOOP_PASS=1:
+# a loop pass in which the other members put their reads off to a later pass (none registered)
+my %runOptions = (loopCount => $ENV{MF4_PROBE_LOOP_PASS} ? 1 : 0);
+$AsGrps{g}{CleanSeqs} = {} if $runOptions{loopCount};
+my ($releaseState) = $source =~ /(^sub sharedAssemblyReleaseState\b.*?^\})/ms;
+die 'Missing sharedAssemblyReleaseState' unless $releaseState;
+eval $releaseState; die $@ if $@;
 my (%loopSampleCompleted, @sampleDeps);
 my @smplIDs = ('first', 'empty');
 my @events;
@@ -42,6 +49,7 @@ sub postSubmQsub { push @events, {job=>'mapping',deps=>$_[2]}; return 'run202'; 
 sub submitGenomeBinner { push @events, {job=>'binning',deps=>$AsGrps{g}{BinDeps},scratch=>$_[0]}; return 'run203'; }
 sub MFnext {}
 sub loop2C_check {}
+sub deferLoopProducerWave { push @events, {job=>'deferred',reason=>$_[0],deps=>$_[1]}; return 1; }
 # MATAF4 defers a shared assembly while fast-path-closed members registered no reads
 sub deferGroupAssemblyForClosedMembers { my ($g) = @_; return @{$AsGrps{$g}{ClosedCompleted} || []} ? 1 : 0; }
 my $finalizeEmptySample = sub { my %args=@_; push @events, {job=>'empty-finalizer',%args}; };

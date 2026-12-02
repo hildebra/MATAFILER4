@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02 — MATAF4 4.2.11: empty last member of an assembly group
+
+- **Problem:** with `-loopTillComplete`, the members of an assembly group submit their read cleaning and put their reads off to a later pass. When the group's last member was empty (e.g. 0.0 MB input), it released the co-assembly in the same pass anyway, before any member had registered reads: `metagAssemblyRun` died with "No read inputs supplied to MEGAHIT" and stopped MATAFILER. A group whose members were all empty died the same way.
+- **Fix:** new `sharedAssemblyReleaseState` decides what the empty last member does: wait for the group's pending cleaning jobs (`SeqClnDeps`) like a non-empty last member does; close without an assembly when every member has `SMPL.empty`; stay open for a later pass when no member registered reads (e.g. their jobs still run); otherwise start the assembly.
+- Docs: `docs/mapping_files.md` (`AssmblGrps`).
+- Tests: `t/shared_assembly_release.t` (pending cleaning jobs defer in loop mode, registered reads release, no reads wait, all-empty closes, no deferral without loop mode); `t/main_submission_graph.t` runs the real release branch (`docs/audits/2026-09-11/submission-release-probe.pl`) also for a loop pass with pending cleaning jobs: no assembly, it waits for them.
+
 ## 2026-12-02 — MATAF4 4.2.10: faster database check in -checkInstall
 
 - **Problem:** the database check of `-checkInstall` (also run on the first pipeline start) started `motus`, `checkm2` and `gtdbtk` with `--version` to learn their versions; `checkm2 --version` loads TensorFlow and took minutes.

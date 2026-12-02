@@ -240,6 +240,18 @@ is($release->{completed_empty_member_case}{empty_members_accounted}, 1,
     'completed empty member is counted before its early return');
 is($release->{completed_empty_member_case}{final_hybrid_ready}, 1,
     'a later complete package releases the final hybrid assembly');
+{
+    # loop pass: the other members' cleaning is pending and their reads come on a later pass
+    local $ENV{MF4_PROBE_LOOP_PASS} = 1;
+    open my $loopProbe, '-|', $^X, "$Bin/../docs/audits/2026-09-11/submission-release-probe.pl"
+        or die "Cannot run group release fixture: $!";
+    my $loopRelease = decode_json(do { local $/; <$loopProbe> });
+    ok(close($loopProbe), 'loop-pass terminal-group release fixture executes');
+    ok(!grep({ $_->{job} eq 'assembly' } @{$loopRelease->{events}}),
+        'an empty last member starts no assembly before the other members registered reads');
+    is_deeply([map { $_->{deps} } grep { $_->{job} eq 'deferred' } @{$loopRelease->{events}}], ['run100'],
+        'it waits for their cleaning jobs instead');
+}
 
 
 # Count all validated empty terminal representations, but not successful or
