@@ -276,7 +276,9 @@ sub createConsSNPandSVs;
 #       for every tool version that can use it; mOTUs also in a versioned folder (mOTUs/db_v4.1).
 #4.2.6: 02.12.26: installer.sh stops unless DBDir (config.txt) is the absolute path of an existing directory,
 #       and warns when it is not writable or in the home/MATAFILER4 directory; -checkInstall warns too.
-my $MATFILER_ver = "4.2.6";
+#4.2.7: 02.12.26: MF4phylo also has the tools buildTree5.pl options call without "env:" (clustalo, msaprobs,
+#       vsearch, diamond, pprodigal, hmmer); a test checks that every config env: names a defined environment.
+my $MATFILER_ver = "4.2.7";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

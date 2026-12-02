@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-02 — MATAF4 4.2.7: config entries checked against the merged environments
+
+- **Audit** of every config entry after the 4.2.0 environment merge (dry-run solves of all definitions):
+  - Every `env:` names an environment the installer defines (`MF4`, `MF4phylo`, `MF4checkm2`, `MF4gtdbtk`, `MF4semibin`, `MF4scgbinner`, `MF4genomeface`), apart from `env:MGSTK` (MG-STK's own environment and scripts under `MGSTKDir`, used by `strain_within_2.2.pl` and `buildTree5.pl -doTheta`; the MATAFILER4 installer does not create it). No entry names a merged environment (`MF4_R`, `MF4motus`, `MF4binners`).
+  - Each tool is in the environment its entry activates; entries without `env:` are in `MF4`. MATAFILER's R scripts in `MF4checkm2` need only ape, dplyr, ggplot2, ggtree, phytools and rmarkdown, all installed.
+  - **Problem found:** `buildTree5.pl` runs in `MF4phylo`, but some of its options call tools through entries without `env:`, which only `MF4` had: `-MSAprogram 1` (Clustal Omega), `-calcDistMat 1` (vsearch, DIAMOND), `-genoInD` (pprodigal, hmmsearch); `-MSAprogram 0` (MSAprobs) was installed nowhere. The defaults (`-MSAprogram 2`/`4`, no distance matrix) were not affected.
+  - Not installed by design (optional or retired features, entries kept for sites that install them): TreeShrink, HyPhy, MACSE, ZORRO, GUIDANCE2, Gubbins, ClonalFrameML, CheckM 1, MetaDecoder, whokaryote, MUMmer, BLAT, Kaiju, Kraken 1, Ray, SEECER, BESST, TaxaTarget.
+- **Fix:** `phylo.yml` adds clustalo, msaprobs, vsearch, diamond, pprodigal and hmmer (dry-run solve: 189 packages, 0.38 GB download instead of 0.36 GB). `MF4phylo` is rebuilt on the next installer run.
+- Docs: `docs/install.md` (MF4phylo).
+- Tests: `t/config_integrity.t` checks that every `env:` in the configuration names an environment of `helpers/install/*.yml` (or MG-STK's).
+
 ## 2026-12-02 — MATAF4 4.2.6: the installer needs a proper DBDir
 
 - **Problem:** the installer ran whatever `DBDir` said. The template's `$MF4DIR/data/DBs/` puts about 200 GB of databases into the MATAFILER4 directory, usually in a small home directory, and a missing, relative or misspelt `DBDir` only showed up when a download or a run failed.

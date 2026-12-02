@@ -88,4 +88,27 @@ for my $source (@sources) {
 is_deeply([sort keys %unresolved], [], 'every required getProgPaths() key is configured')
 	or diag(join("\n", map { "$_ <- @{ $unresolved{$_} }" } sort keys %unresolved));
 
+# Every "env:<name>" activates an environment that helpers/install/*.yml defines (after environments
+# were merged or renamed), apart from MG-STK's own environment, which its installer creates.
+my %defined_envs = (MGSTK => 'MG-STK, external');
+for my $yml (glob(File::Spec->catfile($root, 'helpers', 'install', '*.yml'))) {
+	open my $fh, '<', $yml or die "Cannot read $yml: $!";
+	while (<$fh>) { $defined_envs{$1} = $yml if /^name:\s*(\S+)/ }
+	close $fh;
+}
+my %unknown_env;
+for my $config (@config_files) {
+	open my $fh, '<', $config or die "Cannot read $config: $!";
+	my $file = (File::Spec->splitpath($config))[2];
+	while (my $line = <$fh>) {
+		next if $line =~ /^\s*#/;
+		my ($key) = $line =~ /^([^\t]+)/;
+		push @{ $unknown_env{$1} }, "$file:$key" if $line =~ /env:(\S+)/ && !$defined_envs{$1};
+	}
+	close $fh;
+}
+ok(keys(%defined_envs) > 5, 'environment definitions were found');
+is_deeply([sort keys %unknown_env], [], 'every env: in the configuration names an environment the installer defines')
+	or diag(join("\n", map { "$_ <- @{ $unknown_env{$_} }" } sort keys %unknown_env));
+
 done_testing();
