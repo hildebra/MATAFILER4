@@ -282,7 +282,9 @@ sub createConsSNPandSVs;
 #       reported as not writable) and judges a symlinked DBDir by its target.
 #4.2.9: 02.12.26: -checkInstall (and the first run's install check) warns about a missing optional GenomeFace
 #       environment instead of stopping MATAFILER.
-my $MATFILER_ver = "4.2.9";
+#4.2.10: 02.12.26: -checkInstall reads the mOTUs, CheckM2 and GTDB-Tk versions from conda-meta instead of
+#       starting each tool with --version (CheckM2 alone took minutes).
+my $MATFILER_ver = "4.2.10";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

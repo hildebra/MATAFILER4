@@ -62,4 +62,25 @@ is($err, '', 'the failed activation and which print nothing to stderr');
 is($ret, 1, 'an installed optional tool in its environment passes');
 like($out, qr/Present and excecutable/, 'and is reported as present');
 
+# tool versions for the database check come from conda-meta records, without starting the tool
+{
+	my $root = File::Spec->catdir($tmp, 'mamba');
+	for my $f ('envs/MF4/conda-meta/motus-4.1.0-pyhdfd78af_0.json',
+			'envs/MF4checkm2/conda-meta/checkm2-1.1.0-pyh7e72e81_1.json',
+			'envs/MF4checkm2/conda-meta/checkm2-extra-2.0-0.json') {
+		my $path = "$root/$f";
+		(my $dir = $path) =~ s{/[^/]+$}{};
+		system('mkdir', '-p', $dir) == 0 or die;
+		open my $fh, '>', $path or die; close $fh;
+	}
+	my $act = "eval \"\$(micromamba shell hook -s bash)\";if [[ \$CONDA_DEFAULT_ENV != MF4checkm2 ]]; then micromamba activate MF4checkm2; fi\ncheckm2";
+	local $ENV{CONDA_PREFIX} = "$root/envs/MF4";
+	local $ENV{MAMBA_ROOT_PREFIX} = $root;
+	is(Mods::TamocFunc::condaPkgVersion($act, 'checkm2'), '1.1.0', 'version of a tool in the environment its entry activates');
+	is(Mods::TamocFunc::condaPkgVersion('motus', 'motus'), '4.1.0', 'version of a tool in the active environment');
+	is(Mods::TamocFunc::condaPkgVersion('gtdbtk', 'gtdbtk'), undef, 'no record: undef (the check falls back to --version)');
+	delete local $ENV{MAMBA_ROOT_PREFIX};
+	is(Mods::TamocFunc::condaPkgVersion($act, 'checkm2'), '1.1.0', 'without MAMBA_ROOT_PREFIX, found next to the active environment');
+}
+
 done_testing();

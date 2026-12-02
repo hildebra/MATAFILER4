@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-02 — MATAF4 4.2.10: faster database check in -checkInstall
+
+- **Problem:** the database check of `-checkInstall` (also run on the first pipeline start) started `motus`, `checkm2` and `gtdbtk` with `--version` to learn their versions; `checkm2 --version` loads TensorFlow and took minutes.
+- **Fix:** `condaPkgVersion` (`Mods/TamocFunc.pm`) reads the version from the package's `conda-meta/<package>-<version>-<build>.json` in the environment the tool's config entry activates (under `$MAMBA_ROOT_PREFIX/envs/` or next to the active environment), or in the active environment. `--version` is only run when no record is found.
+- Tests: `t/check_install.t` (version from the named environment, the active environment, without `MAMBA_ROOT_PREFIX`; a similarly named package is not taken; undef without a record).
+
 ## 2026-12-02 — MATAF4 4.2.9: a missing GenomeFace environment no longer stops MATAFILER
 
 - **Problem:** the installer creates `MF4genomeface` only with `--with-genomeface` (since 4.2.2), but `-checkInstall`, which also runs on the first pipeline start, still treated GenomeFace as essential. Without that environment, MATAFILER printed micromamba's "Cannot activate, prefix does not exist" and `which` errors and exited with "Fatal: Could not excectute: genomeface", whatever binner the run used.

@@ -96,6 +96,23 @@ sub checkProg($ $ $;$){
 }
 
 
+# version of conda package $pkg in the environment $bin activates (else the current one), from its conda-meta
+# record: "checkm2 --version" alone takes minutes (it loads TensorFlow)
+sub condaPkgVersion{
+	my ($bin,$pkg) = @_;
+	my ($env) = $bin =~ m/micromamba\s+activate\s+([\w.-]+)/;
+	my @pre = ($ENV{CONDA_PREFIX} // "");
+	if (defined $env){ #named environments sit next to the active one, or in the root prefix's envs/
+		@pre = ();
+		push @pre, "$ENV{MAMBA_ROOT_PREFIX}/envs/$env" if $ENV{MAMBA_ROOT_PREFIX};
+		push @pre, ($ENV{CONDA_PREFIX} =~ s{/[^/]+/*$}{}r) . "/$env" if $ENV{CONDA_PREFIX};
+	}
+	for my $p (@pre){
+		for (glob("$p/conda-meta/$pkg-*.json")){ return $1 if m{/\Q$pkg\E-(\d[^-/]*)-[^-/]+\.json$}; }
+	}
+	return undef;
+}
+
 # CheckM2 and GTDB-Tk need databases that match their version (table in helpers/install/dbVersions.pl).
 # Reports, never stops: a missing or unsuitable database only matters to runs that use the tool.
 sub checkDatabaseVersions{
@@ -112,7 +129,8 @@ sub checkDatabaseVersions{
 		my ($name,$tool,$progKey,$dbKey) = @{$spec};
 		my $db = getProgPaths($dbKey,0);
 		my $bin = getProgPaths($progKey,0);
-		my ($ver) = `$bin --version 2>&1` =~ m/(\d+\.\d+(?:\.\d+)?)/;
+		my $ver = condaPkgVersion($bin,$tool);
+		($ver) = `$bin --version 2>&1` =~ m/(\d+\.\d+(?:\.\d+)?)/ unless defined $ver;
 		if (!defined $ver){ print "   $name: version not determined, database not checked\n"; next; }
 		my $folder = MF4DBVersions::folder_for($tool,$ver) // "(not in dbVersions.pl)";
 		if ($db eq "" || !-e $db){
