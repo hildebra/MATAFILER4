@@ -137,6 +137,8 @@ Check the installation:
 ./MATAF4.pl -checkInstall
 ```
 
+A missing required tool stops the check. GenomeFace (`MF4genomeface`) is optional: without it the check prints a warning and goes on, and only `-Binner 4` needs it.
+
 ## What the installer does
 
 The installer performs the following main actions:

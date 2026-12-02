@@ -280,7 +280,9 @@ sub createConsSNPandSVs;
 #       vsearch, diamond, pprodigal, hmmer); a test checks that every config env: names a defined environment.
 #4.2.8: 02.12.26: installer.sh tests write access with a probe file (ACL-granted project directories were
 #       reported as not writable) and judges a symlinked DBDir by its target.
-my $MATFILER_ver = "4.2.8";
+#4.2.9: 02.12.26: -checkInstall (and the first run's install check) warns about a missing optional GenomeFace
+#       environment instead of stopping MATAFILER.
+my $MATFILER_ver = "4.2.9";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

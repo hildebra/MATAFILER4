@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-02 — MATAF4 4.2.9: a missing GenomeFace environment no longer stops MATAFILER
+
+- **Problem:** the installer creates `MF4genomeface` only with `--with-genomeface` (since 4.2.2), but `-checkInstall`, which also runs on the first pipeline start, still treated GenomeFace as essential. Without that environment, MATAFILER printed micromamba's "Cannot activate, prefix does not exist" and `which` errors and exited with "Fatal: Could not excectute: genomeface", whatever binner the run used.
+- **Fix:** `checkProg` (`Mods/TamocFunc.pm`) takes an optional install hint. A tool with a hint that is not installed gets a warning (`not installed. Optional, needed only for -Binner 4: install with helpers/install/installer.sh --with-genomeface`) and the check goes on; its activation and `which` errors are not printed. GenomeFace is the only such tool; every other tool is still required.
+- Docs: `docs/install.md` (Check the installation).
+- Tests: `t/check_install.t` (present and missing required tools, a missing optional tool in a missing environment warns without stopping or writing to stderr, a present optional tool passes).
+
 ## 2026-12-02 — MATAF4 4.2.8: write access tested by writing; symlinked DBDir
 
 - **Problem:** on an HPC project directory (reached through a symlink) where the user can create files, the installer reported "DBDir ... is not writable for you". Bash's `[[ -w ]]` (glibc `eaccess`) judges from the mode bits alone when the real and effective group differ, ignoring the ACLs that grant project write access. `ensure_writable_directory` used the same test, so database downloads into such a directory would have been refused as well. A symlinked `DBDir` was also judged by its link path for the home-directory warning, and `chmod -R` does not descend into a symlinked directory named on its command line.

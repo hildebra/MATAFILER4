@@ -64,28 +64,35 @@ sub checkVersion($ $){
 	return "";
 }
 
-sub checkProg($ $ $){
-	my ($progN, $progI, $doVer) = @_;
-	
+#$optional: how to install a tool the installer adds only on request; such a tool is reported when missing, not fatal
+sub checkProg($ $ $;$){
+	my ($progN, $progI, $doVer, $optional) = @_;
+
 	print "Checking $progN..";
 	my $bin1 = getProgPaths($progI);
 	print "$bin1\n";
 	my @bin = split /\n/,$bin1;
+	my $q = $optional ? " 2>/dev/null" : ""; #a missing optional environment would print micromamba/which errors
 	my $idxA = 0; my $binA="";
 	for (my $i=0;$i<@bin;$i++){if ($bin[$i] =~ m/micromamba\s*activate\s/){
-			$idxA=$i;$binA=`$bin[$idxA];which $bin[$idxA+1]`;
+			$idxA=$i;$binA=`{ $bin[$idxA];which $bin[$idxA+1]; }$q`;
 			#die "\n\n".$binA."\n\n\n";
 			$idxA++;last;
-		} 
+		}
 	}
 	#print "@bin\n\nwhich $bin[$idxA]\n$idxA\n";
-	$binA = `which $bin[$idxA]` if ($idxA==0);
+	$binA = `which $bin[$idxA]$q` if ($idxA==0);
 	unless ($binA){
+		if ($optional){
+			print "   WARNING: not installed. Optional, $optional\n";
+			return 0;
+		}
 		die "Fatal: Could not excectute: $bin[$idxA] ! Please check MATAFILER install!\nExiting MATAFILER\n";
 	}
 	my $ver = "";
 	if ($doVer){$ver = checkVersion($progN, $progI); $ver = "ver $ver"; }
 	print "   $ver Present and excecutable\n";
+	return 1;
 }
 
 
@@ -168,7 +175,8 @@ sub checkMFFInstall{
 	#binners
 	checkProg("metabat2 genome binner","metabat2",0);
 	checkProg("SemiBin2 genome binner","SemiBin2",1);
-	checkProg("GenomeFace genome binner", "GenomeFace", 0);
+	checkProg("GenomeFace genome binner", "GenomeFace", 0,
+		"needed only for -Binner 4: install with helpers/install/installer.sh --with-genomeface");
 	checkProg("SCGBinner genome binner", "SCGBinner", 0);
 	#checkProg("MetaDecoder","MetaDecoder",1);
 	
