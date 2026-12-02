@@ -278,7 +278,9 @@ sub createConsSNPandSVs;
 #       and warns when it is not writable or in the home/MATAFILER4 directory; -checkInstall warns too.
 #4.2.7: 02.12.26: MF4phylo also has the tools buildTree5.pl options call without "env:" (clustalo, msaprobs,
 #       vsearch, diamond, pprodigal, hmmer); a test checks that every config env: names a defined environment.
-my $MATFILER_ver = "4.2.7";
+#4.2.8: 02.12.26: installer.sh tests write access with a probe file (ACL-granted project directories were
+#       reported as not writable) and judges a symlinked DBDir by its target.
+my $MATFILER_ver = "4.2.8";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

@@ -60,17 +60,29 @@ retry_command() {
 	done
 }
 
+# Whether files can be created in a directory, tried with a probe file. "[[ -w ]]" can be wrong on
+# HPC file systems: when the real and effective group differ (newgrp, some batch or login setups),
+# glibc decides from the mode bits alone and ignores the ACLs that often grant project write access.
+directory_writable() {
+	local probe="$1/.mf4-write-test.$$.$RANDOM"
+	if { : > "$probe"; } 2>/dev/null; then
+		rm -f -- "$probe"
+		return 0
+	fi
+	return 1
+}
+
 ensure_writable_directory() {
 	local directory=$1
 
 	mkdir -p -- "$directory" || return 1
-	if [[ -w "$directory" ]]; then
+	if directory_writable "$directory"; then
 		return 0
 	fi
 
 	# Repair missing owner write/search bits, but never change a directory owned by
 	# another account or attempt to override an HPC ACL.
-	if [[ -O "$directory" ]] && chmod u+rwx -- "$directory" && [[ -w "$directory" ]]; then
+	if [[ -O "$directory" ]] && chmod u+rwx -- "$directory" && directory_writable "$directory"; then
 		echo "Enabled owner write access for $directory"
 		return 0
 	fi
@@ -362,12 +374,21 @@ Set DBDir to an existing directory for the databases (about 200 GB; it can be sh
 	if [[ ! -d "$DB_DIR" ]]; then
 		die "DBDir in $config is $DB_DIR, which does not exist. Set DBDir to an existing directory for the databases (about 200 GB; it can be shared with other users' installations), or create this one (mkdir -p $DB_DIR), and rerun the installer."
 	fi
-	echo "Databases are kept in DBDir $DB_DIR"
-	if [[ ! -w "$DB_DIR" ]]; then
+	# DBDir is often a symlink to project storage: where the data really goes is its target
+	local real real_mf real_home
+	real="$(realpath -- "$DB_DIR" 2>/dev/null || printf '%s' "$DB_DIR")"
+	real_mf="$(realpath -- "$MFdir" 2>/dev/null || printf '%s' "$MFdir")"
+	real_home="$(realpath -- "${HOME:-/nonexistent}" 2>/dev/null || printf '%s' "${HOME:-/nonexistent}")"
+	if [[ "$real" == "$DB_DIR" ]]; then
+		echo "Databases are kept in DBDir $DB_DIR"
+	else
+		echo "Databases are kept in DBDir $DB_DIR (-> $real)"
+	fi
+	if ! directory_writable "$DB_DIR"; then
 		echo "WARNING: DBDir $DB_DIR is not writable for you: databases already there are used, missing ones cannot be downloaded." >&2
 	fi
-	case "$DB_DIR/" in
-		"${MFdir%/}"/*|"${HOME%/}"/*)
+	case "$real/" in
+		"${real_mf%/}"/*|"${real_home%/}"/*)
 			echo "WARNING: DBDir $DB_DIR is in your home or MATAFILER4 directory. The databases need about 200 GB" \
 				"(GTDB-Tk data alone about 110 GB); a project or shared directory is usually better." >&2 ;;
 	esac
@@ -416,7 +437,8 @@ skip_database() {
 # databases this installer downloads are made readable for everyone, and a version marker that
 # cannot be written (a folder of another user) does not stop the installer.
 share_database() {
-	chmod -R a+rX -- "$1" 2>/dev/null \
+	# -H: also into a database directory that is itself a symlink
+	chmod -RH a+rX -- "$1" 2>/dev/null \
 		|| echo "NOTE: could not make all of $1 readable for other users (files of another owner?)."
 }
 

@@ -27,4 +27,6 @@ my @values;
 	@values = map { getProgPaths($_, 0) } @keys;
 }
 s/\s+$// for @values;
+# "[DBDir]/x" with a DBDir ending in "/" gives "DB//x": the same path, shown tidily
+s{(?<!:)/{2,}}{/}g for grep { m{^/} } @values;
 print "$_\n" for @values;

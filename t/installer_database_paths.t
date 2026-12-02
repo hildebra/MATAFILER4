@@ -112,7 +112,7 @@ like($out, qr/Cannot read the database locations from \Q$root\E\/missing\.cfg/, 
 
 # The installer does not run without DBDir: set, absolute, an existing directory
 my $dirFns = '';
-for my $name (qw(die check_database_dir)) {
+for my $name (qw(die directory_writable check_database_dir)) {
 	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
 	$dirFns .= $1;
 }
@@ -156,6 +156,38 @@ unlike($out, qr/WARNING/, 'without warnings outside the home and MATAFILER4 dire
 ($rc, $out) = dbdir_run(site_config('inhome.cfg', "$root/MF4/data/DBs/"), HOME => $home);
 is($rc, 0, 'a DBDir in the MATAFILER4 directory is accepted');
 like($out, qr/WARNING: DBDir .* is in your home or MATAFILER4 directory/, 'with a warning about its size');
+
+# DBDir as a symlink (e.g. from the home directory to project storage): judged by its target
+symlink $shared, "$home/DBlink" or die "symlink: $!";
+($rc, $out) = dbdir_run(site_config('link.cfg', "$home/DBlink/"), HOME => $home);
+is($rc, 0, 'a symlinked DBDir is accepted') or diag($out);
+like($out, qr/kept in DBDir \Q$home\E\/DBlink \(-> \Q$shared\E\)/, 'and its target is shown');
+unlike($out, qr/WARNING/, 'a link in the home directory to storage elsewhere gives no warning');
+symlink "$root/MF4/data/DBs", "$root/DBelsewhere" or die "symlink: $!";
+($rc, $out) = dbdir_run(site_config('link2.cfg', "$root/DBelsewhere"), HOME => $home);
+like($out, qr/is in your home or MATAFILER4 directory/, 'a link to the MATAFILER4 directory gives the warning');
+
+# writability is tried with a probe file, not judged from mode bits (which ignore ACLs)
+$source =~ /^(directory_writable\(\) \{\n.*?^\}\n)/ms or BAIL_OUT('installer.sh has no function directory_writable');
+my $probeScript = "$root/probe.sh";
+write_file($probeScript, join "\n", 'set -Eeuo pipefail', $1, 'directory_writable "$1"', '');
+system('bash', $probeScript, $shared);
+is($? >> 8, 0, 'a writable directory is found writable');
+SKIP: {
+	skip 'running as root: every directory is writable', 2 if $> == 0;
+	my $ro = "$root/readonly";
+	system('mkdir', '-p', $ro) == 0 or die;
+	chmod 0555, $ro;
+	system('bash', $probeScript, $ro);
+	isnt($? >> 8, 0, 'a read-only directory is not');
+	opendir my $dh, $ro or die; my @left = grep { !/^\.\.?$/ } readdir $dh; closedir $dh;
+	is(scalar @left, 0, 'and the probe leaves no file behind');
+	chmod 0755, $ro;
+}
+
+# paths through a DBDir ending in "/" are shown without "//"
+($status, @values) = config_values(site_config('slash.cfg', "$shared/"), 'hostileDB');
+is($values[0], "$shared/hostile/", 'no double slash after a DBDir ending in "/"');
 
 # A DBDir shared by several installations: version checks, links instead of moves, markers of other users
 my $shareFns = '';

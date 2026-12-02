@@ -1071,7 +1071,7 @@ sub extract {
 	$self->_extract_tk(main::join_path($dest, 'gtdb'), $files, $tk) if $tk ne 'skip';
 	$self->_processing_metadata($dest);
 	# a DBDir may be shared by the MATAFILER4 installations of several users
-	my ($st) = main::run_capture('chmod', '-R', 'a+rX', $dest);
+	my ($st) = main::run_capture('chmod', '-RH', 'a+rX', $dest);   # -H: also when $dest is a symlink
 	log_warn('Could not make all of %s readable for other users.', $dest) if $st != 0;
 }
 
