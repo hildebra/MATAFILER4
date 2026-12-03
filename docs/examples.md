@@ -286,7 +286,7 @@ S4qiaS3	SRR8797712			hiSeq		I3		S4zm_R1177-S0001	0
 
 Setup your MATAFILER4 run like you would normally setup an assembly dependent metagenomic analysis (see examples above). However, these flags should be defined:
  - `-mapSupportReadsOntoAssembly 1`: setting this to `1` will lead to support reads (PB reads in this case) being mapped onto the assembly. A coverage profile is created that is then **separately** used from the illumina coverage profile in the binning step (which in our experience can significantly boost the recovery of MAGs).
- - `-mapper -1`: set the choice of mapper to the default (`-1`) which means that a mapper will be automatically selected. You could set this to e.g. **1** to do all mapping with bowtie2, or **3** to use minimap2 everywhere, but **-1** is the recommended choice as this will use bowtie2 for ill reads and minimap2 for PB reads.
+ - `-mapper -1`: set the choice of mapper to the default (`-1`) which means that a mapper will be automatically selected. You could set this to e.g. **1** to do all mapping with bowtie2, or **3** to use minimap2 everywhere, but **-1** is the recommended choice as this will use minibwa for ill reads and minimap2 for PB reads.
  - `-assembleMG 5`: this flag is crucial and tells MATAFILER4 to conduct a hybrid assembly, using **megahit for illumina** and **metaMDBG for PB** reads.
  - `-inputReadLengthSuppl 8000`: not crucial, but good to have. Here we estimated that our support PacBio reads are on average 8000 bp long.
  

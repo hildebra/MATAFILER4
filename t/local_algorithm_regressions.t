@@ -223,7 +223,8 @@ eval source_sub('bwtLogRd')."\n".source_sub('getMapStats')."\n".source_sub('calc
 die $@ if $@;
 my $current = "BamFilter\nInput records: 4\nRetained mapped records: 1\nNewly filtered records: 1\nAlready unmapped records: 1\nMalformed SAM records skipped: 1\n";
 my $legacy = "Inentries: 4\nTotalRetained: 1\nTotalRm: 3\n";
-for my $mapper ('This is strobealign', '[M::worker_pipeline::0.1] mapped 4 sequences') {
+for my $mapper ('This is strobealign', '[M::worker_pipeline::0.1] mapped 4 sequences',
+        '[M::worker_pipeline::0.1*1.00] mapped 400 bp in 4 sequences') {
     for my $log ($current,$legacy) {
         $logText = "$mapper\n$log";
         my $stats = getMapStats($tmp);
@@ -232,6 +233,8 @@ for my $mapper ('This is strobealign', '[M::worker_pipeline::0.1] mapped 4 seque
         is($stats->{UniqueAlgned},'',"$mapper does not invent unique alignment statistics");
     }
 }
+$logText = "[M::worker_pipeline::0.1*1.00] mapped 400 bp in 4 sequences\n[M::worker_pipeline::0.2*1.00] mapped 300 bp in 3 sequences\n$current";
+is(getMapStats($tmp)->{ReadsPaired},7,'minibwa batches are summed by sequences, not bp');
 is_deeply(parse_bam_filter_counters($current.$legacy),{records=>8,retained=>2,filtered=>4,unmapped=>1,malformed=>1},'multiple filter processes sum once each');
 ok(!defined(parse_bam_filter_counters("Input records: 4\n")),'partial filter block is unavailable');
 ok(!defined(parse_bam_filter_counters('')),'missing filter counters are unavailable');

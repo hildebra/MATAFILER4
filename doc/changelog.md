@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-03 — MATAF4 4.3.0: minibwa is the default short-read mapper
+
+- **New:** `-mapper 6` maps with [minibwa](https://github.com/lh3/minibwa) (0.7, Heng Li and Nils Homer; BWA-MEM seeding with minimap2 chaining, reported over three times as fast as bwa-mem). Short reads use `minibwa map -x sr`, PacBio HiFi `-x lr`. minibwa does not support noisy long reads: an explicit `-mapper 6` maps ONT reads with `-x lr` and a warning to use minimap2. Read groups are passed with `-R` as for bwa.
+- **Default changed:** `-mapper -1` now maps short reads with minibwa (was bowtie2), onto assemblies and onto `-ref` genomes; long reads stay with minimap2. `-2` (strobealign short) is unchanged. The example scripts use `-mapper 6` instead of `-mapper 5` (strobealign). For the previous behaviour, use `-mapper 1`.
+- **Index:** minibwa needs an index, built like bowtie2's and bwa's: in the assembly job, by `buildAssemblyMapIdx` for existing assemblies, for `-ref` genomes and the competitive DB, and by `deployMapDB.pl` for decoy databases. It is `<FASTA>.l2b` and `<FASTA>.mbw`. minibwa writes both in place, so the index is built under a temporary prefix and `.mbw` is moved in last; an index counts as complete when both files are non-empty. minibwa's default builder needs 18 bytes per base, so FASTAs above 800 MB (gzipped: 200 MB) are indexed with its low-memory builder (`-l`, slower). Finished-sample cleanup removes the index with the other assembly indexes. A gzipped reference is staged with its index, as for bwa.
+- **Statistics:** the mapping report sums minibwa's `mapped … bp in N sequences` lines like minimap2's.
+- **Existing projects:** existing BAMs/CRAMs and coverage are kept. Assemblies that still need mapping get a minibwa index job on the next pass, unless the run sets `-mapper 1`.
+- **Install:** `minibwa=0.7` in `MF4` (rerun `helpers/install/installer.sh`); config key `minibwa`; `-checkInstall` checks it.
+- Docs: `docs/flag_reference.md` (`-mapper`, `-mappingMem`), `docs/examples.md`, `docs/mapping_files.md`, examples.
+- Tests: `t/minibwa_mapper.t` (mapper selection, index command, temporary prefix and low-memory switch run with a stand-in minibwa, completeness, command pieces); `t/finished_cleanup.t` (the index is removed with the other assembly indexes); `t/alignment_input.t` runs the minibwa mapping command (streamed alignment input, several references, single-end reads, gzipped reference with its index); `t/local_algorithm_regressions.t` (minibwa log); updated `t/module_stability.t`, `t/audit_2026_10_08_mappers.t`.
+- Not yet run against a real minibwa binary. The command lines (`index [-l] -t N <fasta> <prefix>`, `map -x sr|lr -R`), stdin input (`-`, single-end streams only) and the log line were checked against minibwa 0.7's usage text and source.
+
 ## 2026-12-02 — MATAF4 4.2.11: empty last member of an assembly group
 
 - **Problem:** with `-loopTillComplete`, the members of an assembly group submit their read cleaning and put their reads off to a later pass. When the group's last member was empty (e.g. 0.0 MB input), it released the co-assembly in the same pass anyway, before any member had registered reads: `metagAssemblyRun` died with "No read inputs supplied to MEGAHIT" and stopped MATAFILER. A group whose members were all empty died the same way.

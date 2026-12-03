@@ -170,6 +170,7 @@ sub checkMFFInstall{
 	checkProg("lambda mapper","lambda",0);
 	checkProg("minimap2 mapper","minimap2",0);
 	checkProg("bwa mapper","bwa",0);
+	checkProg("minibwa mapper","minibwa",0);
 	#checkProg("vsearch mapper","vsearch",1);
 	checkProg("hmmsearch","hmmsearch",0);
 	

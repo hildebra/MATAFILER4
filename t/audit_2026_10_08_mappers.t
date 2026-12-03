@@ -32,7 +32,7 @@ my $mfSrc = read_file("$root/MATAF4.pl");
 # ---------------- kma removed, mapper indexes ----------------
 subtest 'mapper selection and indexes' => sub {
 	ok(!eval { decideMapper(4, ''); 1 } && $@ =~ /kma\) is no longer supported/, '-mapper 4 (kma) is refused');
-	is(decideMapper($_, ''), $_, "mapper $_ still accepted") for (1, 2, 3, 5);
+	is(decideMapper($_, ''), $_, "mapper $_ still accepted") for (1, 2, 3, 5, 6);
 	like($mfSrc, qr/-mapper 4 \(kma\) was removed/, 'MATAF4 refuses -mapper 4 at startup');
 	unlike(read_file("$root/Mods/config_internal.txt"), qr/^kma\t/m, 'no kma program path');
 
@@ -62,7 +62,9 @@ subtest 'mapper selection and indexes' => sub {
 	ok(-e "$tmp/bt2.built", 'an incomplete index is rebuilt');
 
 	my $out = `$^X $root/secScripts/assemblies/deployMapDB.pl a b c 1 d e 4 2>&1`;
-	ok($? != 0 && $out =~ /Mapper must be 1, 2, 3 or 5/, 'deployMapDB.pl takes the mapper of the sample, not kma');
+	ok($? != 0 && $out =~ /Mapper must be 1, 2, 3, 5 or 6/, 'deployMapDB.pl takes the mapper of the sample, not kma');
+	$out = `$^X $root/secScripts/assemblies/deployMapDB.pl a b c 1 d e 6 2>&1`;
+	unlike($out, qr/Mapper must be/, 'deployMapDB.pl accepts minibwa (6)');
 	like(read_file("$root/secScripts/assemblies/deployMapDB.pl"), qr/buildMapperIdx\(\$output_db, \$cores, 0, \$mapper\)/,
 		'deployMapDB.pl indexes the decoy database for that mapper');
 	like(source_sub($mfSrc, 'scaffoldCtgs'), qr/buildMapperIdx\("\$refCtgs",\$Ncore,0,1\);\s*\}/,

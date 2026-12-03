@@ -286,7 +286,9 @@ sub createConsSNPandSVs;
 #       starting each tool with --version (CheckM2 alone took minutes).
 #4.2.11: 02.12.26: an empty last member of an assembly group no longer starts the co-assembly before the
 #       other members registered their reads (MEGAHIT "No read inputs" stopped MATAFILER); all-empty groups close.
-my $MATFILER_ver = "4.2.11";
+#4.3.0: 03.12.26: minibwa is -mapper 6 and the default short-read mapper of -mapper -1 (was bowtie2), for
+#       assemblies and reference genomes; long reads stay with minimap2. Index: <FASTA>.l2b/.mbw.
+my $MATFILER_ver = "4.3.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -7135,7 +7137,7 @@ sub alignmentMappingCommand {
 	my $paired = ($library->{metadata}{alignment_layout} || '') eq 'paired';
 	my $stdin = '-';
 	die "Alignment streaming is not supported for mapper $mapper\n"
-		unless $mapper == 1 || $mapper == 2 || $mapper == 3 || $mapper == 5;
+		unless $mapper == 1 || $mapper == 2 || $mapper == 3 || $mapper == 5 || $mapper == 6;
 	my $stream = 'mf4_alignment_input='._shell_quote($stdin)."\n"
 		.alignmentFastqCommand($source, $cramRef, $samtools, 0, '-', $paired).' | '.$command;
 	my $cmd = "(\nset -eo pipefail\n";
@@ -8084,7 +8086,7 @@ sub getRgStr{
 	$platform = 'ONT' if (($readTechnology || '') eq 'ONT');
 	$platform = 'ELEMENT' if (($readTechnology || '') eq 'AVITI'); #SAM spec platform names
 	$platform = 'LS454' if (($readTechnology || '') eq '454');
-	if ($mapper > 1 || $mapper == -2){ #bwa/minimap2 have same format..
+	if ($mapper > 1 || $mapper == -2){ #bwa/minimap2/minibwa have same format..
 		$rgStr = '\'@RG\\tID:'.$smpl.'\\tSM:'.$smpl.'\\tPL:'.$platform;
 		$rgStr .= '\\tLB:'.$libsOri.'\'';
 	}
@@ -8131,6 +8133,16 @@ sub getAlgnCmdBase{
 		$algCmdBase = "$stroBin -t $NcoreL --no-progress ";
 		#$algCmdBase .= " -U " unless ($unaligned);
 
+	} elsif ($MapperProg==6){ #minibwa: SAM with unmapped reads, no secondary alignments by default
+		my $minibwaBin = getProgPaths("minibwa");
+		$algCmdBase = "$minibwaBin map -t $NcoreL ";
+		if ($readTec eq "ONT" || $readTec eq "PB"){
+			print "Warning: minibwa does not support noisy long reads (ONT); use minimap2 (-mapper 3 or -1) for them\n"
+				if ($readTec eq "ONT");
+			$algCmdBase .= "-x lr ";
+		} else {
+			$algCmdBase .= "-x sr ";
+		}
 	} else {
 		die "getAlgnCmdBase:: unknown mapper \"$MapperProg\"\nAborting..\n";
 	}
@@ -8179,6 +8191,7 @@ sub getMapProgNm{
 	}elsif ($MapperProg==2){$mapProgNm = "bwa";
 	}elsif ($MapperProg==3){$mapProgNm = "minimap2";
 	}elsif ($MapperProg==5){$mapProgNm = "strobealign";
+	}elsif ($MapperProg==6){$mapProgNm = "minibwa";
 	} else {print "coult not recognize mapper $MapperProg!!\n";
 	}
 	return $mapProgNm
@@ -8207,7 +8220,7 @@ sub alignPostTreat{
 		push @{$postTreat{discardPartsAR}}, "$iTO.discarded.bam";
 	}
 		#my $filterStep="";
-	if ( ($MapperProg==3 || $MapperProg==5 ) && ($readTec eq "ONT" || $readTec eq "PB")){ #low id long reads...
+	if ( ($MapperProg==3 || $MapperProg==5 || $MapperProg==6 ) && ($readTec eq "ONT" || $readTec eq "PB")){ #low id long reads...
 		if ($readTec eq "PB" ){
 			$algCmd .= " | $bamfilter $MFopt{bamfilterPB}  ";
 		} else {
@@ -8369,7 +8382,7 @@ sub mapReadsToRef{
 		$referencePreparationCommand .= "mkdir -p $nodeTmp\n" if ($referencePreparationCommand eq "");
 		$referencePreparationCommand .= "$pigzBin -dc $compressedReference > $stagedReference\n";
 		$referencePreparationCommand .= "test -s $stagedReference\n";
-		if ($mapperProgLoc == 2) {
+		if ($mapperProgLoc == 2 || $mapperProgLoc == 6) { #bwa/minibwa: the index next to the .gz goes with the copy
 			$referencePreparationCommand .= "for f in $compressedReference.*; do [ -e \"\$f\" ] || continue; "
 				."suffix=\${f#$compressedReference}; cp \"\$f\" \"$stagedReference\$suffix\"; done\n";
 		}
@@ -8587,6 +8600,11 @@ sub mapReadsToRef{
 				$libraryCmd .= "$algCmdBase $rgStr $mapFastas[$kk]  ";
 				if ($usePairs) {$libraryCmd .=  join(",",@accR1). " " . join(",",@accR2) ;}# $pa1[$i] $pa2[$i] "
 				else {$libraryCmd .= " " . join(" ",@accRS) ;}
+			}elsif ($mapperProgLoc==6){ #minibwa: index prefix = FASTA path
+				$libraryCmd .= $algCmdBase."-R $rgStr $mapFastas[$kk] ";
+				if ($usePairs){ $libraryCmd .= join(",",@accR1). " " . join(",",@accR2);
+				} else { $libraryCmd .= join(" ",@accRS);
+				}
 			}
 			@accR1=(); @accR2=(); @accRS=(); #and empty what was already mapped
 
@@ -10243,7 +10261,8 @@ sub getMapStats{
 			}
 		}
 	} elsif ($dobwtStat == 2) {
-		my @matches = $alignStats =~ /\[M::worker_pipeline::.*\] mapped (\d+) sequences/g;
+		#minimap2: "mapped N sequences"; minibwa: "mapped B bp in N sequences"
+		my @matches = $alignStats =~ /\[M::worker_pipeline::.*\] mapped (?:\d+ bp in )?(\d+) sequences/g;
 		my $sum = 0; $sum += $_ for @matches;
 		$result{ReadsPaired} = $sum if @matches;
 	}
@@ -12023,7 +12042,7 @@ sub setDefaultMFconfig{
 	$MFopt{scaffoldMinSize} = 500; #all scaffolds/contigs below this will be dropped
 
 	#mapping related options
-	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, -1=auto (bowtie2 short, minimap2 long reads); 4 (kma) removed in 4.47
+	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa, -1=auto (minibwa short, minimap2 long reads; bowtie2 short before 4.3.0); 4 (kma) removed in 4.47
 	$MFopt{map2Assembly} = 1; $MFopt{mapSortMemGb} = -1; #in Gb
 	$MFopt{SaveUnalignedReads} =0; $MFopt{useUnmapped} = 0;
 	$MFopt{mapSupport2Assembly} = 1;
@@ -12304,10 +12323,10 @@ sub getCmdLineOptions{
 		"genePredGZenforce=i" => \$MFopt{genePredGZenforce},
 		"rewriteGenePred=i"   => \$MFopt{rewriteGenePred},
 	#mapping
-		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign -1=auto (bowtie2 short, minimap2 long reads), -2=auto(strobealign short, minimap2 long)
+		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads), -2=auto(strobealign short, minimap2 long)
 		"mapUnmapped=i" => \$MFopt{useUnmapped},
 		"mappingCoverage=i" => \$MFopt{mapModeCovDo},
-		"mappingMem=i" => \$MFopt{MapperMemory}, #total mem for minimap2/bwa/bowtie2/strobealign in GB
+		"mappingMem=i" => \$MFopt{MapperMemory}, #total mem for minimap2/bwa/bowtie2/strobealign/minibwa in GB
 		"mapSortMem=i" => \$MFopt{mapSortMemGb}, #total mem for samtools sort in GB
 		"rmDuplicates=i" => \$MFopt{MapperRmDup},
 		"mappingCores=i" => \$MFopt{MapperCores},
@@ -12441,7 +12460,7 @@ sub getCmdLineOptions{
 	#die "ERROR:: \"-SNPmem\" argument contains characters: $MFopt{memSNPcall}" if ($MFopt{memSNPcall} !~ m/[\d-]+/);
 	die "ERROR:: \"-DiaMem\" argument contains characters: $MFopt{diamondMem}" if ($MFopt{diamondMem} !~ m/[\d-]+/);
 	$MFopt{diamondMem} = 16 if ($MFopt{diamondMem} <= 0);
-	die "ERROR:: -mapper 4 (kma) was removed in MATAFILER 4.47; use 1 (bowtie2), 2 (bwa), 3 (minimap2) or 5 (strobealign)\n"
+	die "ERROR:: -mapper 4 (kma) was removed in MATAFILER 4.47; use 1 (bowtie2), 2 (bwa), 3 (minimap2), 5 (strobealign) or 6 (minibwa)\n"
 		if ($MFopt{MapperProg} == 4);
 	die "ERROR:: -DiaSearchTool must be diamond or mmseqs\n" unless ($MFopt{diaSearchTool} =~ /^(?:diamond|mmseqs)$/);
 	#TaxaTarget: unmaintained since 2022, and its database (obj.umiacs.umd.edu/taxatarget/data.zip) can no longer be downloaded
@@ -12450,7 +12469,8 @@ sub getCmdLineOptions{
 	warn "-DiaFrameshift has no MMseqs2 equivalent and is ignored with -DiaSearchTool mmseqs\n"
 		if ($MFopt{diaSearchTool} eq "mmseqs" && $MFopt{diaFrameshift} && $MFopt{DoDiamond});
 	if ($MFopt{MapperMemory} == -1 ){
-		if($MFopt{MapperProg} >2){$MFopt{MapperMemory} = 35 ;
+		#minimap2 and strobealign index the FASTA in memory; minibwa loads its prebuilt index
+		if($MFopt{MapperProg} == 3 || $MFopt{MapperProg} == 5){$MFopt{MapperMemory} = 35 ;
 		} else {$MFopt{MapperMemory} = 20 ;}	
 	}
 

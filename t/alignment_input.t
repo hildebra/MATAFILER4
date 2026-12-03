@@ -249,7 +249,7 @@ sub mapping {
         glbTmp=>"$tmp/mapwork",outDir=>join(',',map {"$tmp/mapfinal$_"} 0..$#refs)},'stage');
     return $params->{mappingCommand};
 }
-for my $mapper (1,2,3,5) {
+for my $mapper (1,2,3,5,6) {
     my $mapping=mapping($mapper,$ref,[$lib]);
     is(run_command($mapping),0,"mapper $mapper complete streaming command executes");
     is(read_file("$tmp/mapwork/sample0.iniAlignment.bam"),$fastq,"mapper $mapper receives raw reads through stdin");
@@ -302,7 +302,7 @@ unlink "$tmp/mapwork/sample0.iniAlignment.bam";
 
 # Audit 2026-10-08 (docs/audits/2026-10-08/mappers.md): every mapper maps each reference
 # of a list against that reference alone; bwa maps single-end reads.
-for my $mapper (2,3,5) {
+for my $mapper (2,3,5,6) {
     $mapping=mapping($mapper,"$ref,$ref2",[$plain]);
     unlike($mapping,qr/\Q$ref,$ref2\E/,"mapper $mapper never gets the reference list");
     like($mapping,qr/ \Q$ref\E .*\n(?s:.*) \Q$ref2\E /,"mapper $mapper maps against each reference FASTA in turn");
@@ -313,6 +313,20 @@ for my $mapper (2,3,5) {
 $mapping=mapping(2,$ref,[$plain]);
 like($mapping,qr/ mem -t 1 +-R RG \Q$ref\E \Q$tmp\E\/plain\.fq/,'bwa maps a single-end library');
 like(getAlgnCmdBase(3,1,'PB',0,''),qr/-x map-hifi/,'PacBio (HiFi) reads use the map-hifi preset');
+# minibwa (-mapper 6): index prefix = the FASTA path, bwa-style read group
+$mapping=mapping(6,$ref,[$plain]);
+like($mapping,qr/ map -t 1 -x lr -R RG \Q$ref\E \Q$tmp\E\/plain\.fq/,'minibwa maps a single-end library against the FASTA index prefix');
+like(getAlgnCmdBase(6,4,'hiSeq',0,''),qr/ map -t 4 -x sr $/,'minibwa maps short reads with the sr preset');
+{
+    make_path("$tmp/gzM");
+    system("printf '>m\\nACGT\\n' | gzip -c > $tmp/gzM/ref.fa.gz") == 0 or die;
+    write_file("$tmp/gzM/ref.fa.gz.$_",$_) for qw(l2b mbw);
+    $mapping=mapping(6,"$tmp/gzM/ref.fa.gz",[$plain]);
+    like($mapping,qr{ -R RG \Q$tmp\E/mapnode_map/+ref\.fa \Q$tmp\E/plain\.fq},'minibwa maps against the staged copy of a gzipped reference');
+    is(run_command($mapping),0,'gzipped minibwa reference command executes');
+    is(read_file("$tmp/mapnode_map/ref.fa.$_"),$_,"the minibwa index ($_) is staged next to the copy") for qw(l2b mbw);
+    unlink "$tmp/mapwork/sample0.iniAlignment.bam";
+}
 {
     make_path("$tmp/gzA","$tmp/gzB");
     system("printf '>a\\nACGT\\n' | gzip -c > $tmp/gzA/ref.fa.gz") == 0 or die;

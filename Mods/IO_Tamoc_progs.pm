@@ -24,17 +24,17 @@ sub decideMapper($ $){
 	if ($MapperProg < 0 ) {
 		if ($readTec eq "PB" || $readTec eq "ONT"){  #default to minimap2 for 3rd gen seq
 			$MapperProg = 3;
-		} else {#otherwise use bowtie2
+		} else {#otherwise use minibwa
 			if ($MapperProg == -1){
-				$MapperProg = 1 ;
+				$MapperProg = 6 ;
 			} elsif ($MapperProg == -2){
 				$MapperProg = 5 ; #.. or strobealign
 			}
 		}
 	}
-	die "-mapper 4 (kma) is no longer supported; use 1 (bowtie2), 2 (bwa), 3 (minimap2) or 5 (strobealign)\n"
+	die "-mapper 4 (kma) is no longer supported; use 1 (bowtie2), 2 (bwa), 3 (minimap2), 5 (strobealign) or 6 (minibwa)\n"
 		if ($MapperProg == 4);
-	if ($MapperProg<1 || $MapperProg>5){
+	if ($MapperProg<1 || $MapperProg>6){
 		die "IO_Tamoc_progs.pm::decideMapper:: unknown MapperProg provided: $MapperProg\n! Aborting..\n";
 	}
 	return $MapperProg;
@@ -419,15 +419,20 @@ sub mapperDBbuilt( $ $){
 		($MapperProg2 ==0 && !-e "$DBbtRef$bwt2IdxFileSuffix.0.sa")
 		|| ( ($MapperProg2 == 1 || $MapperProg2 == -1) && !$bowtie_complete ) #bowtie2
 		||( $MapperProg2 == 2 && !-s "$DBbtRef.sa" ) #bwa writes .sa last; an interrupted build leaves .pac
+		||( $MapperProg2 == 6 && (!-s "$DBbtRef.mbw" || !-s "$DBbtRef.l2b") ) #minibwa: moved in after a complete build
 	) {
 		return 0;
 	}
 	return 1;
 }
 
+#FASTA size above which minibwa indexes with -l (low memory, slower): its default builder needs
+#18 bytes per base, i.e. about 14 GB here; decoy databases are indexed inside 20 GB mapping jobs
+our $minibwaLowMemBytes = 800_000_000;
+
 sub buildMapperIdx($ $ $ $){
 	my ($REF,$ncore,$lrgDB,$MapperProg) = @_;
-	#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign
+	#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa
 	$MapperProg = decideMapper($MapperProg,"");
 	#strobealign and minimap2 map against the FASTA. A minimap2 .mmi fixes -k/-w/-H at build
 	#time and overrides the -x preset of the mapping call (sr, map-ont, map-hifi, asm20).
@@ -443,6 +448,8 @@ sub buildMapperIdx($ $ $ $){
 		$missing_test = join(' && ', map { my $ext = $_;
 			'! { '.join(' && ', map { "[ -s $bwtIdx.$_.$ext ]" } qw(1 2 3 4 rev.1 rev.2)).'; }' } qw(bt2 bt2l));
 	}elsif ($MapperProg==2){$chkFi = $REF.".sa"; #written last by bwa index
+	}elsif ($MapperProg==6){$chkFi = $REF.".mbw"; #moved in last, see below
+		$missing_test = "[ ! -s $REF.mbw ] || [ ! -s $REF.l2b ]";
 	}
 	my $dbCmd ="";
 	$missing_test //= "[ ! -s $chkFi ]";
@@ -459,6 +466,17 @@ sub buildMapperIdx($ $ $ $){
 		$dbCmd .= $bwaBin." index $REF\n";
 		if (-s $REF.".sa"){$dbCmd = "";}
 		#die $dbCmd."\n";
+	} elsif($MapperProg==6) {
+		my $minibwaBin = getProgPaths("minibwa");
+		#minibwa writes .l2b, then .mbw, in place: build under a temporary prefix and move .mbw in last.
+		#Its default builder (libsais) needs 18 bytes per base; larger FASTAs use the slower low-memory builder.
+		my $tmpPre = "$REF.mf4tmp";
+		my $sizeExpr = "\$(stat -Lc %s $REF)";
+		$sizeExpr = "\$(( $sizeExpr * 4 ))" if ($REF =~ /\.gz$/); #bases in a gzipped FASTA, roughly
+		$dbCmd .= "rm -f $tmpPre.l2b $tmpPre.mbw\nmf4_mbw_lowmem=''\n";
+		$dbCmd .= "if [ \"$sizeExpr\" -gt $minibwaLowMemBytes ]; then mf4_mbw_lowmem='-l'; fi\n";
+		$dbCmd .= "$minibwaBin index \$mf4_mbw_lowmem -t $ncore $REF $tmpPre && mv $tmpPre.l2b $REF.l2b && mv $tmpPre.mbw $REF.mbw\n";
+		$dbCmd = "" if (mapperDBbuilt($REF,6));
 	}
 
 	$dbCmd .= "fi\n" unless ($dbCmd eq "");

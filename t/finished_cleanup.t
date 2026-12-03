@@ -73,7 +73,8 @@ sub run_cleaner_capture {
 }
 
 write_file($assembly, ">ctg\nACGT\n");
-for my $index ("$assembly.fai", "$assembly.mmi", "$assembly.bw2.1.bt2", "$assembly.kma.seq.b", "$assembly.pac") {
+for my $index ("$assembly.fai", "$assembly.mmi", "$assembly.bw2.1.bt2", "$assembly.kma.seq.b", "$assembly.pac",
+		"$assembly.l2b", "$assembly.mbw") {
 	write_file($index);
 }
 
@@ -147,6 +148,7 @@ ok(-s $assembly, 'canonical assembly is retained');
 ok(!-e "$assembly.fai" && !-e "$assembly.mmi" && !-e "$assembly.bw2.1.bt2"
 	&& !-e "$assembly.kma.seq.b" && !-e "$assembly.pac",
 	'group-owned FASTA and mapper indexes are removed after the group barrier');
+ok(!-e "$assembly.l2b" && !-e "$assembly.mbw", 'the minibwa index is removed with them');
 
 write_file("$assembly.mmi");
 my $active_lock = File::Spec->catfile($output, 'S1', 'LOGandSUB', 'MGTK.locked');

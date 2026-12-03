@@ -209,6 +209,7 @@ bwt2	bowtie2
 strobealign	strobealign
 bwa	bwa
 minimap2	minimap2
+minibwa	minibwa
 jgiDepth	jgi_summarize_bam_contig_depths
 #bedCov	genomeCoverageBed
 #mosdepth	mosdepth #mosdepth turned out to be even slower than bedtools on metag data..

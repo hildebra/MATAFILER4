@@ -286,7 +286,7 @@ my @assembly_indexes = (
 	"$assembly.fai",
 	"$assembly.gzi",
 	"$assembly.mmi",
-	(map { "$assembly.$_" } qw(amb ann bwt pac sa 0123 bwt.2bit.64)),
+	(map { "$assembly.$_" } qw(amb ann bwt pac sa 0123 bwt.2bit.64 l2b mbw mf4tmp.l2b mf4tmp.mbw)),
 	bsd_glob("$assembly.bw2.*.bt2"),
 	bsd_glob("$assembly.bw2.*.bt2l"),
 	bsd_glob("$assembly.bw2.*.ebwt"),

@@ -37,6 +37,7 @@ dependencies:
   - bowtie2=2.5.4
   - bwa=0.7.19
   - minimap2=2.31
+  - minibwa=0.7
   - flash=1.2.11
   - nxtrim=0.4.3
   - porechop=0.2.4
