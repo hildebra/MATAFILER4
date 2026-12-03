@@ -80,8 +80,10 @@ for my $suffix (qw(1 2 3 4 rev.1 rev.2)) {
 ok(mapperDBbuilt("$root/reference.fa", 1), 'a complete Bowtie2 index is accepted');
 ok(!mapperDBbuilt("$root/reference.fa", -1),
 	'automatic short-read mapper resolves to minibwa, so a Bowtie2 index does not satisfy it');
-ok(mapperDBbuilt("$root/reference.fa", -2),
-	'automatic strobealign completeness does not require an index');
+ok(!mapperDBbuilt("$root/reference.fa", -2),
+	'-mapper -2 also resolves to minibwa, so a Bowtie2 index does not satisfy it');
+ok(mapperDBbuilt("$root/reference.fa", 5),
+	'strobealign completeness does not require an index');
 unlink "$index.3.bt2" or die $!;
 ok(!mapperDBbuilt("$root/reference.fa", 1), 'a partial Bowtie2 index is rejected');
 

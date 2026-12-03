@@ -24,12 +24,8 @@ sub decideMapper($ $){
 	if ($MapperProg < 0 ) {
 		if ($readTec eq "PB" || $readTec eq "ONT"){  #default to minimap2 for 3rd gen seq
 			$MapperProg = 3;
-		} else {#otherwise use minibwa
-			if ($MapperProg == -1){
-				$MapperProg = 6 ;
-			} elsif ($MapperProg == -2){
-				$MapperProg = 5 ; #.. or strobealign
-			}
+		} elsif ($MapperProg == -1 || $MapperProg == -2){ #otherwise minibwa (-2 was strobealign before MATAF4 4.3.1)
+			$MapperProg = 6 ;
 		}
 	}
 	die "-mapper 4 (kma) is no longer supported; use 1 (bowtie2), 2 (bwa), 3 (minimap2), 5 (strobealign) or 6 (minibwa)\n"

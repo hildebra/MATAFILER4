@@ -118,8 +118,8 @@ is(system('bash', $runtime_script) >> 8, 42,
 }
 
 {
-	my ($command, $index_path, $check_path) = buildMapperIdx("$root/reference.fa", 2, 0, -2);
-	is($command, '', 'automatic strobealign selection emits no reference-index command');
+	my ($command, $index_path, $check_path) = buildMapperIdx("$root/reference.fa", 2, 0, 5);
+	is($command, '', 'strobealign emits no reference-index command');
 	is($index_path, "$root/reference.fa", 'strobealign maps directly against the reference FASTA');
 	is($check_path, "$root/reference.fa", 'strobealign reference check uses the FASTA itself');
 }

@@ -288,7 +288,9 @@ sub createConsSNPandSVs;
 #       other members registered their reads (MEGAHIT "No read inputs" stopped MATAFILER); all-empty groups close.
 #4.3.0: 03.12.26: minibwa is -mapper 6 and the default short-read mapper of -mapper -1 (was bowtie2), for
 #       assemblies and reference genomes; long reads stay with minimap2. Index: <FASTA>.l2b/.mbw.
-my $MATFILER_ver = "4.3.0";
+#4.3.1: 03.12.26: -mapper -2 also maps short reads with minibwa (was strobealign); use -mapper 5 for strobealign.
+#       MF4 pins strobealign 0.17.0 (last C++ release; the Rust 0.18+ releases were slow on the HPC).
+my $MATFILER_ver = "4.3.1";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -12042,7 +12044,7 @@ sub setDefaultMFconfig{
 	$MFopt{scaffoldMinSize} = 500; #all scaffolds/contigs below this will be dropped
 
 	#mapping related options
-	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa, -1=auto (minibwa short, minimap2 long reads; bowtie2 short before 4.3.0); 4 (kma) removed in 4.47
+	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa, -1/-2=auto (minibwa short, minimap2 long reads; before 4.3.0 -1 used bowtie2 short, before 4.3.1 -2 strobealign short); 4 (kma) removed in 4.47
 	$MFopt{map2Assembly} = 1; $MFopt{mapSortMemGb} = -1; #in Gb
 	$MFopt{SaveUnalignedReads} =0; $MFopt{useUnmapped} = 0;
 	$MFopt{mapSupport2Assembly} = 1;
@@ -12323,7 +12325,7 @@ sub getCmdLineOptions{
 		"genePredGZenforce=i" => \$MFopt{genePredGZenforce},
 		"rewriteGenePred=i"   => \$MFopt{rewriteGenePred},
 	#mapping
-		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads), -2=auto(strobealign short, minimap2 long)
+		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads), -2=same as -1 (was strobealign short before 4.3.1)
 		"mapUnmapped=i" => \$MFopt{useUnmapped},
 		"mappingCoverage=i" => \$MFopt{mapModeCovDo},
 		"mappingMem=i" => \$MFopt{MapperMemory}, #total mem for minimap2/bwa/bowtie2/strobealign/minibwa in GB

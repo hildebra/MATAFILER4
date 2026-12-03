@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 — MATAF4 4.3.1: `-mapper -2` maps short reads with minibwa; strobealign 0.17.0
+
+- **Changed:** `-mapper -2` now selects minibwa for short reads, like `-1` (in 4.3.0 and before, `-2` selected strobealign). Long reads stay with minimap2. strobealign remains available as `-mapper 5`.
+- **Existing projects:** runs that set `-mapper -2` need a minibwa index (`<FASTA>.l2b`/`.mbw`) for assemblies that still need mapping; it is built on the next pass. Finished BAMs/CRAMs are kept. Set `-mapper 5` to keep mapping with strobealign.
+- **strobealign back to 0.17.0:** strobealign 0.20.0 was slow on the HPC. Versions 0.18 and later are a Rust port, which by its changelog cannot use more than about 30-35 cores. `MF4` now pins 0.17.0, the last C++ release; it takes the same options (`-t`, `--no-progress`, `--rg-id=`, `--rg=`). Rerun `helpers/install/installer.sh` to rebuild `MF4` with it.
+- **All mappers checked with the real tools** (bowtie2 2.5.4, bwa 0.7.19, minimap2 2.31, strobealign 0.17.0 and 0.20.0, minibwa 0.7, samtools 1.24): the mapping job as `mapReadsToRef` writes it, with `bamFilter.pl`, on paired plus single-end Illumina libraries, an unaligned SAM streamed through `samtools fastq`, and a gzipped reference with its index; HiFi reads for minimap2 and minibwa. All simulated reads mapped, random reads stayed unmapped, every record had its read group, and `getMapStats` read each mapper's log. No errors were found.
+- Docs: `docs/flag_reference.md`, `docs/MATAF4_flag_inventory.tsv`, `docs/manual_legacy.md`.
+- Tests: new `t/real_mappers.t` runs the mapping step above with the real tools when they are on `PATH` (e.g. `MF4` active) or in `MF4_MAPPER_BIN`, and skips mappers that are not installed. `t/minibwa_mapper.t` (`-2` selects minibwa for short reads, minimap2 for long reads; `5` still strobealign), `t/module_stability.t` (a bowtie2 index does not satisfy `-2`), `t/program_and_file_checks.t` (strobealign index check with `-mapper 5`).
+
 ## 2026-12-03 — MATAF4 4.3.0: minibwa is the default short-read mapper
 
 - **New:** `-mapper 6` maps with [minibwa](https://github.com/lh3/minibwa) (0.7, Heng Li and Nils Homer; BWA-MEM seeding with minimap2 chaining, reported over three times as fast as bwa-mem). Short reads use `minibwa map -x sr`, PacBio HiFi `-x lr`. minibwa does not support noisy long reads: an explicit `-mapper 6` maps ONT reads with `-x lr` and a warning to use minimap2. Read groups are passed with `-R` as for bwa.

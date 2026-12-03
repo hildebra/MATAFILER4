@@ -9,7 +9,7 @@ use lib "$Bin/..", "$Bin/lib";
 use MFTestConfig;
 use Mods::IO_Tamoc_progs qw(decideMapper buildMapperIdx mapperDBbuilt);
 
-# minibwa: -mapper 6 and the short-read mapper of -mapper -1 (MATAF4 4.3.0).
+# minibwa: -mapper 6 and the short-read mapper of -mapper -1 (MATAF4 4.3.0) and -2 (4.3.1).
 # Mapping commands are run in t/alignment_input.t.
 my $tmp = tempdir(CLEANUP => 1);
 sub write_file { my ($p, $c) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $c // ''; close $fh or die $!; }
@@ -20,7 +20,9 @@ subtest 'mapper selection' => sub {
 	is(decideMapper(-1, 'hiSeq'), 6, '-mapper -1 maps short reads with minibwa');
 	is(decideMapper(-1, ''), 6, '... also when no technology is given (index builds)');
 	is(decideMapper(-1, $_), 3, "-mapper -1 keeps minimap2 for $_ reads") for qw(PB ONT);
-	is(decideMapper(-2, 'hiSeq'), 5, '-mapper -2 still selects strobealign');
+	is(decideMapper(-2, 'hiSeq'), 6, '-mapper -2 also maps short reads with minibwa (strobealign before 4.3.1)');
+	is(decideMapper(-2, $_), 3, "-mapper -2 keeps minimap2 for $_ reads") for qw(PB ONT);
+	is(decideMapper(5, 'hiSeq'), 5, 'strobealign stays available as -mapper 5');
 	is(decideMapper(6, 'PB'), 6, 'an explicit -mapper 6 is kept for long reads');
 	ok(!eval { decideMapper(7, ''); 1 } && $@ =~ /unknown MapperProg/, 'mapper 7 is refused');
 	ok(!eval { decideMapper(4, ''); 1 } && $@ =~ /6 \(minibwa\)/, 'the kma message names minibwa');

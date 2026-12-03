@@ -29,7 +29,9 @@ dependencies:
   - sra-tools>=3.2
 
 #read processing, mapping, assembly
-  - strobealign=0.20.0
+  # 0.17.0 is the last C++ release; the Rust versions (0.18+) were slow on the HPC
+  # (by their changelog they cannot use more than about 30-35 cores)
+  - strobealign=0.17.0
   - samtools=1.24
   - bcftools=1.24
   # Hostile 2.0.x requires Bowtie2 2.5.4 exactly.

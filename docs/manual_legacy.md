@@ -111,7 +111,7 @@ MATAFILER4 uses three primary phases to analyse metagenomes:
 	-kmerPerGene [0|1]			1: report kmer frequencies per gene (Default: 0)
 
 # mapping
-	-mapper [1|2|3|5|6]				1: bowtie2, 2:bwa, 3: minimap2, 5:strobealign, 6:minibwa -1:auto (minibwa short, minimap2 long reads), -2:auto(strobealign short, minimap2 long). (Default: -1)
+	-mapper [1|2|3|5|6]				1: bowtie2, 2:bwa, 3: minimap2, 5:strobealign, 6:minibwa -1:auto (minibwa short, minimap2 long reads), -2: same as -1 (strobealign short before 4.3.1). (Default: -1)
 	-mappingCores [#]				cores # used for mapping
 	-mappingMem [#]				memory # used for mapping bwa/bwt2 in GB (Default: auto (-1))
 	-mapSortMem  [#]			memory # used for samtools sort in GB (Default: auto (-1))
