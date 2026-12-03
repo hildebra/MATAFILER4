@@ -161,42 +161,27 @@ find_in_bashrc() {
 	[[ -f "$HOME/.bashrc" ]] && grep -Fq -- "$marker" "$HOME/.bashrc"
 }
 
-env_prefix() {
-	"$MAMBA_E" run -n "$1" sh -c 'printf "%s\n" "$CONDA_PREFIX"'
-}
-
 # After each environment: micromamba keeps every downloaded tarball next to its unpacked package, and
-# packages of rebuilt environments stay in the cache. Both can fill a small home directory before the
+# packages that updates replaced stay in the cache. Both can fill a small home directory before the
 # last environment is built. The index cache is kept, so the next solve needs no new repodata download.
 trim_package_cache() {
 	"$MAMBA_E" clean --packages --tarballs --trash --yes >/dev/null 2>&1 \
 		|| echo "WARNING: micromamba clean failed; the package cache was not trimmed." >&2
 }
 
-# An environment records the checksum of the definition it was built from. When the definition
-# changes, the environment is rebuilt: an in-place update never removes packages a definition dropped.
-DEFINITION_STAMP=".mf4-definition.sha256"
-
+# An existing environment is updated in place (micromamba install -f), also when its definition changed:
+# removing and recreating it costs a full download and solve. An in-place update never removes packages a
+# definition dropped; --clean recreates all environments from scratch.
 ensure_environment() {
 	local name=$1
 	local definition=$2
-	local rebuild=${3:-1} # 0: update a changed environment in place instead
 	local log="$MFdir/.install_${name}.log"
-	local action checksum prefix
+	local action
 
-	checksum="$(sha256sum -- "$definition" | cut -d ' ' -f 1)" || die "Cannot read $definition."
+	[[ -r "$definition" ]] || die "Cannot read $definition."
 	if env_exists "$name"; then
-		prefix="$(env_prefix "$name")" || prefix=""
-		if ((rebuild == 0)) || [[ -n "$prefix" && -f "$prefix/$DEFINITION_STAMP" \
-				&& "$(<"$prefix/$DEFINITION_STAMP")" == "$checksum" ]]; then
-			action=install
-			echo "Updating $name environment"
-		else
-			echo "Rebuilding $name environment: it was not built from the current $definition" \
-				"(packages added to it by hand are not kept)"
-			"$MAMBA_E" env remove -y -n "$name" >/dev/null || die "Could not remove $name before rebuilding it."
-			action=create
-		fi
+		action=install
+		echo "Updating $name environment"
 	else
 		action=create
 		echo "Creating $name environment"
@@ -205,8 +190,6 @@ ensure_environment() {
 	if "$MAMBA_E" "$action" --name "$name" --channel-priority flexible -y -f "$definition" \
 			>"$log" 2>&1; then
 		rm -f -- "$log"
-		prefix="$(env_prefix "$name")" && printf '%s\n' "$checksum" > "$prefix/$DEFINITION_STAMP" \
-			|| echo "WARNING: could not record the definition checksum of $name; the next run rebuilds it." >&2
 		trim_package_cache
 	else
 		local status=$?
@@ -340,13 +323,13 @@ ensure_genomeface_environment() {
 	fi
 }
 
-# An optional environment is updated in place, never removed first: its packages may be unavailable
-# when the installer runs (GenomeFace comes from an external channel).
+# A failed optional environment does not stop the installer: its packages may be unavailable when the
+# installer runs (GenomeFace comes from an external channel).
 ensure_optional_environment() {
 	local name=$1
 	local definition=$2
 
-	if ensure_environment "$name" "$definition" 0; then
+	if ensure_environment "$name" "$definition"; then
 		return 0
 	fi
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-03 — MATAF4 4.3.2: the installer updates environments in place
+
+- **Problem:** `helpers/install/installer.sh` removed and recreated every environment whose `.yml` had changed since it was built (checksum in `.mf4-definition.sha256`). Adding one package to `MF4.yml` meant downloading and solving all of `MF4` again, and the environment was missing while it was rebuilt.
+- **Fix:** an existing environment is always updated in place with `micromamba install -f <definition>`; only a missing one is created. Packages added by hand are kept. An in-place update does not remove packages a definition dropped: `--clean` still recreates all environments from scratch. The checksum is no longer written or read.
+- Docs: `docs/install.md`.
+- Tests: `t/installer_environments.t` (a changed definition runs `micromamba install -f` on the existing environment and removes nothing; a changed optional environment is updated in place).
+
 ## 2026-12-03 — MATAF4 4.3.1: `-mapper -2` maps short reads with minibwa; strobealign 0.17.0
 
 - **Changed:** `-mapper -2` now selects minibwa for short reads, like `-1` (in 4.3.0 and before, `-2` selected strobealign). Long reads stay with minimap2. strobealign remains available as `-mapper 5`.

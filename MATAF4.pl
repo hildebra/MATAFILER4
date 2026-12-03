@@ -290,7 +290,9 @@ sub createConsSNPandSVs;
 #       assemblies and reference genomes; long reads stay with minimap2. Index: <FASTA>.l2b/.mbw.
 #4.3.1: 03.12.26: -mapper -2 also maps short reads with minibwa (was strobealign); use -mapper 5 for strobealign.
 #       MF4 pins strobealign 0.17.0 (last C++ release; the Rust 0.18+ releases were slow on the HPC).
-my $MATFILER_ver = "4.3.1";
+#4.3.2: 03.12.26: installer.sh updates existing environments in place (micromamba install -f) also when their
+#       .yml changed, instead of removing and recreating them; --clean still recreates all of them.
+my $MATFILER_ver = "4.3.2";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

@@ -13,7 +13,7 @@ MATAFILER4 is installed with the bundled installer script:
 bash helpers/install/installer.sh
 ```
 
-The installer uses `micromamba` to create and update the conda environments required by MATAFILER4. It can be rerun after MATAFILER4 updates: an environment whose definition is unchanged is updated in place, one whose definition changed is rebuilt.
+The installer uses `micromamba` to create and update the conda environments required by MATAFILER4. It can be rerun after MATAFILER4 updates: existing environments are updated in place from their definitions (`micromamba install -f`), new ones are created.
 
 ## Requirements
 
@@ -167,14 +167,13 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 | `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with the CPU wheel of PyTorch 2.0.0) |
 | `MF4genomeface` | Optional, only with `--with-genomeface`: GenomeFace (GPU); uses an external NERSC package channel |
 
-Each environment records the checksum of the `.yml` it was built from
-(`.mf4-definition.sha256` in the environment directory). When the `.yml` changed, the
-installer removes the environment and creates it again, because an in-place update never
-removes packages a definition dropped. Packages you added to an environment by hand are not kept; environments built by
-an installer before 4.2.0 have no checksum and are rebuilt once. The optional `MF4genomeface`
-is always updated in place, so an unreachable external channel never leaves you without it.
-As with `--clean`, a rebuilt environment is missing while it is being built: run the
-installer when no MATAFILER4 jobs are queued or running.
+An existing environment is updated in place with `micromamba install -f <definition>`, also
+when its `.yml` changed (since MATAF4 4.3.2; earlier installers removed and recreated it, which
+downloaded and solved the whole environment again). Packages the `.yml` adds or whose pins it
+changes are installed; packages you added by hand are kept. An in-place update never removes
+packages a definition dropped: `--clean` recreates all environments from scratch. The
+`.mf4-definition.sha256` files that earlier installers left in the environments are no longer
+used.
 
 After updating `MF4` from `helpers/install/MF4.yml`, the installer verifies
 `wget`, `pigz`, `prefetch`, `fasterq-dump`, `vdb-validate`, `bgzip` (from
@@ -368,7 +367,7 @@ Then rerun the installer to update environments if dependency definitions change
 bash helpers/install/installer.sh
 ```
 
-This is expected usage. Packages already in the micromamba package cache are not downloaded again, so rebuilding an environment is faster than the first installation.
+This is expected usage. Existing environments are updated in place, so only new or changed packages are downloaded.
 
 When updating from MATAFILER4 4.1 or earlier, run the installer once with `--clean` instead (see [Clean installation](#clean-installation)). It removes `MF4binners`, `MF4motus`, `MF4_R` and any MG-TK environments, rebuilds the remaining environments, and clears the package cache of what they no longer use:
 

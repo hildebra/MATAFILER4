@@ -1,12 +1,11 @@
 use strict;
 use warnings;
 
-# Environment handling of helpers/install/installer.sh: an environment is created, updated in place
-# while its definition is unchanged, and rebuilt when the definition changed; obsolete environments are
-# reported or removed; --clean removes the current environments and cleans micromamba's caches.
+# Environment handling of helpers/install/installer.sh: an environment is created, then updated in place
+# (micromamba install -f), also when its definition changed; obsolete environments are reported or
+# removed; --clean removes the current environments and cleans micromamba's caches.
 # Runs the installer's own shell functions against a micromamba stand-in (t/stubs/micromamba).
 
-use Digest::SHA qw(sha256_hex);
 use File::Spec;
 use File::Temp qw(tempdir);
 use FindBin qw($Bin);
@@ -16,20 +15,18 @@ my $installer = File::Spec->catfile($Bin, '..', 'helpers', 'install', 'installer
 my $stub = File::Spec->catfile($Bin, 'stubs', 'micromamba');
 $stub =~ s{\\}{/}g;
 
-plan skip_all => 'bash is not available' if system('bash', '-c', 'command -v sha256sum >/dev/null') != 0;
+plan skip_all => 'bash is not available' if system('bash', '-c', 'true') != 0;
 
 open my $fh, '<', $installer or die "Cannot read $installer: $!\n";
 my $source = do { local $/; <$fh> };
 close $fh;
 my $functions = '';
-for my $name (qw(die env_list env_exists env_prefix ensure_environment ensure_optional_environment yml_pin
+for my $name (qw(die env_list env_exists ensure_environment ensure_optional_environment yml_pin
 		defined_environments remove_environment handle_legacy_environments remove_defined_environments
 		clean_package_cache trim_package_cache is_optional_gpu_environment ensure_genomeface_environment)) {
 	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
 	$functions .= $1;
 }
-$source =~ /^(DEFINITION_STAMP=.*\n)/m or BAIL_OUT('installer.sh has no DEFINITION_STAMP');
-$functions .= $1;
 for my $array (qw(LEGACY_ENVS POSSIBLE_LEGACY_ENVS OPTIONAL_GPU_ENVS)) {
 	$source =~ /^(\Q$array\E=\(.*?\)\n)/ms or BAIL_OUT("installer.sh has no $array");
 	$functions .= $1;
@@ -60,13 +57,11 @@ sub run_function {
 }
 
 my $definition = "$root/MF4.yml";
-my $stamp = "$root/mamba/envs/MF4/.mf4-definition.sha256";
 write_file($definition, "name: MF4\ndependencies:\n  - samtools=1.24\n");
 
 my ($status, $actions, $output) = run_function('ensure_environment', 'MF4', $definition);
 is($status, 0, 'a new environment is created') or diag($output);
 is($actions, 'create clean', 'creating runs micromamba create, then trims the package cache');
-is(read_file($stamp), sha256_hex(read_file($definition)) . "\n", 'the environment records the checksum of its definition');
 like(read_file("$root/mamba/calls"), qr/^clean --packages --tarballs --trash --yes$/m,
 	'after each environment, unused packages, tarballs and trash files are removed, but not the index cache');
 
@@ -74,16 +69,14 @@ like(read_file("$root/mamba/calls"), qr/^clean --packages --tarballs --trash --y
 is($status, 0, 'an unchanged environment is updated') or diag($output);
 is($actions, 'install clean', 'an unchanged definition updates in place');
 
-write_file($definition, "name: MF4\ndependencies:\n  - samtools=1.25\n");
+write_file($definition, "name: MF4\ndependencies:\n  - samtools=1.25\n  - minibwa=0.7\n");
 ($status, $actions, $output) = run_function('ensure_environment', 'MF4', $definition);
-is($status, 0, 'a changed definition rebuilds the environment') or diag($output);
-is($actions, 'env remove create clean', 'a changed definition removes and recreates the environment');
-like($output, qr/Rebuilding MF4 environment/, 'the rebuild is announced');
-is(read_file($stamp), sha256_hex(read_file($definition)) . "\n", 'the rebuilt environment records the new checksum');
-
-unlink $stamp;
-($status, $actions) = run_function('ensure_environment', 'MF4', $definition);
-is($actions, 'env remove create clean', 'an environment without a recorded checksum (older installer) is rebuilt');
+is($status, 0, 'a changed definition updates the environment') or diag($output);
+is($actions, 'install clean', 'a changed definition updates in place, the environment is not removed first');
+like(read_file("$root/mamba/calls"), qr/^install --name MF4 --channel-priority flexible -y -f \Q$definition\E$/m,
+	'the update is micromamba install -f with the definition');
+like($output, qr/Updating MF4 environment/, 'the update is announced');
+unlike($output, qr/Rebuilding/, 'nothing is rebuilt');
 
 my $optional = "$root/GF.yml";
 write_file($optional, "name: GF
@@ -92,14 +85,13 @@ dependencies:
 ");
 ($status, $actions) = run_function('ensure_optional_environment', 'GF', $optional);
 is($actions, 'create clean', 'an optional environment is created like any other');
-unlink "$root/mamba/envs/GF/.mf4-definition.sha256";
 write_file($optional, "name: GF
 dependencies:
   - genomeface
   - cuda-version=11.7
 ");
 ($status, $actions) = run_function('ensure_optional_environment', 'GF', $optional);
-is($actions, 'install clean', 'a changed optional environment is updated in place, never removed first');
+is($actions, 'install clean', 'a changed optional environment is updated in place');
 {
 	local $ENV{MF4_TEST_MAMBA_FAIL} = 'install';
 	($status, $actions, $output) = run_function('ensure_optional_environment', 'GF', $optional);
@@ -113,7 +105,6 @@ is($actions, 'install clean', 'a changed optional environment is updated in plac
 	isnt($status, 0, 'a failed create fails the step');
 	is($actions, 'create clean', 'a failed create still trims the package cache (e.g. after a full disk)');
 	like($output, qr/micromamba create failed for MF4new/, 'the failure names the environment');
-	ok(!-e "$root/mamba/envs/MF4new/.mf4-definition.sha256", 'a failed create records no checksum');
 }
 
 my $pins = "$root/pins.yml";
