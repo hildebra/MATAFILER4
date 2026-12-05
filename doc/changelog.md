@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-05 — MATAF4 4.3.3: final verification stops on jobs that keep failing; metaMDBG length template; SCGBinner without seeds
+
+- **Problem:** with `-loopTillComplete`, the final verification starts another full-range pass whenever a pass submitted anything. A job that fails every time was resubmitted forever: a 355-sample run resubmitted the same 19 jobs (17 hybrid metaMDBG assemblies, a SCGBinner job and its cleanup) in 42 passes until it was cancelled.
+- **Fix:** the final verification counts how often each job name is submitted in it. Each pass waits until all its jobs have left the scheduler, so a name seen again means the step failed again. When every job of a pass has been submitted `-loopTillCompleteMaxAttempts` times (new option, default 3; `0` turns it off), MATAF4 waits for these last attempts, lists the jobs with their submission counts and logs, and stops the loop. One new job in a pass keeps it going. Job records now keep their script path for this list.
+- **Problem:** `split_fasta4metaMDBG.pl` reads at most `--length-sample-size` (100,000) reads of the long-read length template. On a gzipped template it then closes the decompression pipe early, `pigz` ends on SIGPIPE, and the script died with "Cannot close length template" (empty error). This failed every hybrid final assembly (`-assembleMG 5`) with more long reads than that.
+- **Fix:** close() is checked only when the template was read to its end.
+- **Problem:** SCGBinner (`-Binner 5`) seeds its bins with contigs that carry single-copy marker genes. On a small assembly (3,482 contigs, 512 of them >=1 kb) it found none ("Single copy number: 0"), crashed in `get_final_result` with an IndexError, exited with status 0 and wrote no result. The binning job failed and was resubmitted on every pass.
+- **Fix:** the job keeps a copy of SCGBinner's log. When there is no result and the log reports no single-copy contigs, an empty bin assignment is published (as for undersized assemblies), whatever SCGBinner's exit status. Any other missing result or failure stays an error.
+- Docs: `docs/usage.md`, `docs/flag_reference.md` (`-loopTillCompleteMaxAttempts`, `-Binner`), `docs/MATAF4_flag_inventory.tsv`.
+- Tests: `t/workflow_control.t` (`final_verification_repeat_guard`: the passes of the looping run, a name counted once per pass, new or unnamed jobs keep the loop going, limit 0, invalid limit); `t/secscript_stability.t` (a gzipped length template larger than the sample size; fails with the production error before the fix); `t/binning_path.t` (SCGBinner stand-ins: no seeds with exit status 0 or 1 gives an empty assignment and the following commands run; a missing result with seeds still fails).
+
 ## 2026-12-03 — MATAF4 4.3.2: the installer updates environments in place
 
 - **Problem:** `helpers/install/installer.sh` removed and recreated every environment whose `.yml` had changed since it was built (checksum in `.mf4-definition.sha256`). Adding one package to `MF4.yml` meant downloading and solving all of `MF4` again, and the environment was missing while it was rebuilt.

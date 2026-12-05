@@ -257,8 +257,10 @@ sub empirical_read_lengths {
 	my ($count, $mean, $m2) = (0, 0, 0);
 	PATH: for my $path (@$paths) {
 		my ($fh) = gzipopen($path, 'long-read length template', 1);
+		my $exhausted = 0;
 		while ($count < $limit) {
-			my $header = <$fh>; last unless defined $header;
+			my $header = <$fh>;
+			if (!defined $header) { $exhausted = 1; last; }
 			my $sequence = <$fh>; my $plus = <$fh>; my $quality = <$fh>;
 			die "Truncated FASTQ length template '$path'\n"
 				unless defined($sequence) && defined($plus) && defined($quality);
@@ -268,7 +270,14 @@ sub empirical_read_lengths {
 			$count++; my $delta = $length - $mean; $mean += $delta / $count;
 			$m2 += $delta * ($length - $mean);
 		}
-		close $fh or die "Cannot close length template '$path': $!\n";
+		# Stopping after $limit reads closes a .gz template's decompression pipe
+		# early, so the decompressor ends on SIGPIPE and close() reports that
+		# expected failure. Only a template read to its end must close cleanly.
+		if ($exhausted) {
+			close $fh or die "Cannot close length template '$path': $!\n";
+		} else {
+			close $fh;
+		}
 		last PATH if $count >= $limit;
 	}
 	die "No FASTQ reads found in length templates\n" unless $count;

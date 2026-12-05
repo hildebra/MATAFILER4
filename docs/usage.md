@@ -80,6 +80,14 @@ first full-range pass starts immediately. If it finds active locks or submits
 more work, MATAFILER4 waits until every pending or running job submitted by this
 invocation has left the scheduler before making another full-range pass.
 
+A job that the final verification submits again under the same name has
+therefore ended without completing its step. When every job of a verification
+pass has been submitted `-loopTillCompleteMaxAttempts` times (default 3) during
+the final verification, more passes would only repeat the same failures:
+MATAFILER4 waits for these last attempts, lists the jobs with their submission
+counts and log files, and stops the loop. The samples of these jobs stay
+incomplete; check the logs, fix the cause and rerun. `0` turns this off.
+
 With the default `-rmSmplLocks 0`, a pass may submit nothing because active
 samples are still locked. MATAFILER4 checks the scheduler in that case and
 reruns the current expanded range when at least one job remains active and the

@@ -79,7 +79,7 @@ use Mods::WorkflowResilience qw(
 	preflight_executable preflight_directory preflight_capacity
 );
 use Mods::WorkflowControl qw(
-	advance_loop_window overlap_loop_window rolling_completed_frontier rolling_loop_transition parse_loop_spec should_rerun_locked_window assembly_cores_for_input assembly_group_output_dirs parse_ignored_samples
+	advance_loop_window overlap_loop_window rolling_completed_frontier rolling_loop_transition parse_loop_spec should_rerun_locked_window final_verification_repeat_guard assembly_cores_for_input assembly_group_output_dirs parse_ignored_samples
 	balanced_parallel_batches
 	hybrid_group_ready hybrid_package_complete hybrid_package_sample_id missing_input_files source_input_files
 	hybrid_local_scratch_gb
@@ -292,7 +292,11 @@ sub createConsSNPandSVs;
 #       MF4 pins strobealign 0.17.0 (last C++ release; the Rust 0.18+ releases were slow on the HPC).
 #4.3.2: 03.12.26: installer.sh updates existing environments in place (micromamba install -f) also when their
 #       .yml changed, instead of removing and recreating them; --clean still recreates all of them.
-my $MATFILER_ver = "4.3.2";
+#4.3.3: 05.12.26: loopTillComplete stops the final verification when every job of a pass was already submitted
+#       -loopTillCompleteMaxAttempts times (default 3) in it; it resubmitted the same failing jobs forever.
+#       split_fasta4metaMDBG.pl no longer fails when it stops early in a gzipped length template.
+#       SCGBinner without single-copy marker contigs publishes an empty bin assignment instead of failing.
+my $MATFILER_ver = "4.3.3";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -417,6 +421,8 @@ die "-from cannot be greater than -to\n"
 	if ($runOptions{from} > $runOptions{to});
 die "-loopTillCompleteActiveJobs requires a non-negative integer\n"
 	if ($MFconfig{loopTillCompleteActiveJobs} < 0);
+die "-loopTillCompleteMaxAttempts requires a non-negative integer\n"
+	if ($MFconfig{loopTillCompleteMaxAttempts} < 0);
 die "-schedulerPollSeconds requires a positive integer\n"
 	if ($MFconfig{schedulerPollSeconds} < 1);
 die "-schedulerCapacityCheckJobs requires a positive integer\n"
@@ -570,6 +576,9 @@ my %loopSubmittedJobIds;
 my %loopSampleCompleted;
 my (%loopSampleVisited, %loopFinalSampleVisited);
 my $loopFinalVerification = 0;
+# Job IDs already counted by the final verification repeat guard, and how often
+# each job name was submitted during final verification.
+my (%loopFinalSeenJobIds, %loopFinalJobAttempts);
 my $loopSawActiveLocks = 0;
 $QSBoptHR->{nonblockingMaxConcurrentJobs} = $runOptions{loopCount} ? 1 : 0;
 primeLoopSchedulerSnapshot($from, $to) if $runOptions{loopCount};
@@ -3530,7 +3539,47 @@ sub loop2C_check(){
 					keys %{$QSBoptHR->{submittedJobRecords} || {}};
 				my $liveInvocationJobs = @invocationJobIds
 					? numLiveUserJobs($QSBoptHR, 1, \@invocationJobIds) : 0;
-				if ($continueCurrentWindow || $hadActiveLocks || $liveInvocationJobs > 0) {
+				# The previous pass waited for all its jobs, so a job name seen again
+				# here means its last attempt ended without completing the step.
+				my @passJobIds = grep { !$loopFinalSeenJobIds{$_} } @invocationJobIds;
+				$loopFinalSeenJobIds{$_} = 1 for @passJobIds;
+				my $jobRecords = $QSBoptHR->{submittedJobRecords} || {};
+				my %passJobScripts;
+				my @passJobNames;
+				for my $jobId (@passJobIds) {
+					my $record = ref($jobRecords->{$jobId}) eq 'HASH' ? $jobRecords->{$jobId} : {};
+					my $name = $record->{requested_name} // '';
+					push @passJobNames, $name;
+					$passJobScripts{$name} = $record->{script}
+						if $name ne '' && $record->{script};
+				}
+				my $repeatGuard = final_verification_repeat_guard(
+					pass_jobs => \@passJobNames,
+					attempts => \%loopFinalJobAttempts,
+					max_attempts => $MFconfig{loopTillCompleteMaxAttempts},
+				);
+				if ($repeatGuard->{stop}) {
+					my @repeated = @{$repeatGuard->{repeated}};
+					print "Final verification makes no progress: every job of this pass was "
+						."submitted at least $MFconfig{loopTillCompleteMaxAttempts} times during final "
+						."verification, and its earlier attempts ended without completing their step "
+						."(-loopTillCompleteMaxAttempts):\n";
+					for my $job (@repeated) {
+						my $script = $passJobScripts{$job->{name}};
+						print "  $job->{name}: $job->{attempts} submission(s)"
+							.($script ? "; log $script.etxt" : '')."\n";
+					}
+					if ($liveInvocationJobs > 0) {
+						print "Waiting for the last attempts ($liveInvocationJobs active job(s)) "
+							."to finish before stopping.\n";
+						qsubSystemJobAlive(\@invocationJobIds, $QSBoptHR, 1);
+					}
+					warn "loopTillComplete stopped: ".scalar(@repeated)." job(s) keep failing in "
+						."final verification (".join(', ', map { $_->{name} } @repeated)
+						."); check their logs, fix the cause and rerun MATAF4\n";
+					$runOptions{loopCount} = 0;
+					print "Final full-range verification stopped; the samples of these jobs are incomplete.\n";
+				} elsif ($continueCurrentWindow || $hadActiveLocks || $liveInvocationJobs > 0) {
 					my $reason = $continueCurrentWindow
 						? 'newly submitted work'
 						: $hadActiveLocks ? 'active sample locks'
@@ -3572,6 +3621,10 @@ sub loop2C_check(){
 				print "Expanded rolling sample range $from -> $previousTo to $from -> $to.\n";
 			} else {
 				$loopFinalVerification = 1;
+				# Only submissions made during final verification count as attempts.
+				%loopFinalSeenJobIds = map { $_ => 1 }
+					keys %{$QSBoptHR->{submittedJobRecords} || {}};
+				%loopFinalJobAttempts = ();
 				$from = $selectedFrom;
 				$to = $selectedTo;
 				$runOptions{loopCount} = 1;
@@ -12162,6 +12215,7 @@ sub setDefaultMFconfig{
 	$MFconfig{redoFails} = 0;$MFconfig{XfirstReads} = -1;
 	$MFconfig{killDepNever} = 0;  $MFconfig{checkMaxNumJobs} = 0;  #slurm related.. $killDepNever=1 kills jobs in state "DependencyNeverFinished" (happens a lot), while $checkMaxNumJobs=X halts the pipeline if more than X jobs are already queued up
 	$MFconfig{loopTillCompleteActiveJobs} = 3;
+	$MFconfig{loopTillCompleteMaxAttempts} = 3;
 	$MFconfig{schedulerPollSeconds} = 20;
 	$MFconfig{schedulerCapacityCheckJobs} = 10;
 	$MFconfig{excludeNodes} = ""; #excluding certain nodes..
@@ -12240,6 +12294,7 @@ sub getCmdLineOptions{
 		"loopTillComplete=s" => \$runOptions{loopCount}, #rolling completion loop followed by one final full-range verification pass
 		#use syntax "X:Y" where X is the pass budget and Y is the active rolling window size
 		"loopTillCompleteActiveJobs=i" => \$MFconfig{loopTillCompleteActiveJobs}, #start the next pass once no more than this many submitted jobs are running
+		"loopTillCompleteMaxAttempts=i" => \$MFconfig{loopTillCompleteMaxAttempts}, #stop final verification once every job of a pass was submitted this often (0: never stop)
 		"schedulerPollSeconds=i" => \$MFconfig{schedulerPollSeconds}, #seconds between loopTillComplete scheduler queries
 		"schedulerCapacityCheckJobs=i" => \$MFconfig{schedulerCapacityCheckJobs}, #refresh exact live-job count after this many accepted submissions
 		"excludeNodes=s" => \$MFconfig{excludeNodes}, #exclude certain nodes?

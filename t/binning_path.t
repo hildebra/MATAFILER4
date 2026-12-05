@@ -167,6 +167,51 @@ is(system('bash', '-n', '-c', $scgbinner_command), 0,
 	ok(!-e "$root/scg-bad-out/sample", 'no assignment is published after a bad label');
 }
 
+# SCGBinner without single-copy marker contigs: it logs "Single copy number: 0",
+# crashes in get_final_result (exit status 0 or not) and writes no result. The
+# assembly then has no bins; any other missing result is still an error.
+{
+	my $fake_scg = sub {
+		my ($name, $single_copy, $status) = @_;
+		my $script = "$root/$name.sh";
+		write_file($script, "#!/bin/sh\n"
+			. "echo '2026-12-05 23:17:13,744 - Single copy number: $single_copy'\n"
+			. "echo 'IndexError: single positional indexer is out-of-bounds' >&2\n"
+			. "exit $status\n");
+		chmod 0755, $script or die "Cannot chmod $script: $!";
+		return $script;
+	};
+	my $scg_case = sub {
+		my ($name, $single_copy, $status) = @_;
+		my $script = $fake_scg->($name, $single_copy, $status);
+		no warnings 'redefine';
+		local *Mods::Binning::getProgPaths = sub { return $script };
+		my $command = runSCGBinner(
+			'', "$root/$name-out", "$root/$name-tmp", 'sample',
+			"$root/ref.fa", 4, [$direct_bam], 17, 42,
+		);
+		# The caller appends the Binning.stone commands after the binner command.
+		my $status_code = system('bash', '-c',
+			"{\nset -e\n$command\ntouch $root/$name-after\n} >/dev/null 2>&1");
+		return $status_code;
+	};
+	is($scg_case->('scg-noseed', 0, 0), 0,
+		'SCGBinner without single-copy seeds and no result is not an error');
+	ok(-e "$root/scg-noseed-out/sample" && !-s "$root/scg-noseed-out/sample",
+		'an empty bin assignment is published');
+	ok(-e "$root/scg-noseed-after", 'the commands after the binner command still run');
+	ok(!-e "$root/scg-noseed-tmp", 'the SCGBinner scratch directory is removed');
+
+	is($scg_case->('scg-noseed-fail', 0, 1), 0,
+		'a failing exit status after no single-copy seeds also gives an empty assignment');
+	ok(-e "$root/scg-noseed-fail-out/sample", 'its empty assignment is published');
+
+	isnt($scg_case->('scg-seeded', 10, 0), 0,
+		'a missing result with single-copy seeds stays an error');
+	ok(!-e "$root/scg-seeded-out/sample", 'no assignment is published for it');
+	ok(!-e "$root/scg-seeded-after", 'the job stops at the error');
+}
+
 # -checkSCGbinnerLabels: repair SCGBinner outputs published before the shift.
 {
 	my $old = "$root/scg-old";

@@ -12,7 +12,7 @@ use lib File::Spec->catdir($Bin, '..');
 use Mods::GenoMetaAss qw(resetAsGrps contig_stats_coverage_complete);
 use Mods::IO_Tamoc_progs qw(inputFmtSpades);
 use Mods::WorkflowControl qw(
-	advance_loop_window overlap_loop_window rolling_completed_frontier rolling_loop_transition priority_outputs_complete parse_loop_spec should_rerun_locked_window assembly_cores_for_input assembly_group_output_dirs balanced_parallel_batches hybrid_group_ready
+	advance_loop_window overlap_loop_window rolling_completed_frontier rolling_loop_transition priority_outputs_complete parse_loop_spec should_rerun_locked_window final_verification_repeat_guard assembly_cores_for_input assembly_group_output_dirs balanced_parallel_batches hybrid_group_ready
 	hybrid_package_complete hybrid_package_sample_id hybrid_local_scratch_gb missing_input_files source_input_files parse_ignored_samples
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
@@ -361,6 +361,50 @@ ok(!should_rerun_locked_window(
 ok(!should_rerun_locked_window(
 	active_jobs => 1, sample_count => 1000, remove_locks => 1,
 ), 'lock-removal mode does not use the retained-lock retry policy');
+
+# Final verification passes of the run that looped: the same jobs failed again
+# and again, while the first passes still submitted some new work.
+{
+	my %attempts;
+	my $guard = sub {
+		final_verification_repeat_guard(
+			pass_jobs => [@_], attempts => \%attempts, max_attempts => 3);
+	};
+	ok(!$guard->(qw(mMDBG3 Bin285 CLN285 map7))->{stop},
+		'the first verification pass never stops');
+	ok(!$guard->(qw(mMDBG3 Bin285 CLN285 map7 _GP8))->{stop},
+		'a second attempt is below the limit');
+	my $third = $guard->(qw(mMDBG3 Bin285 CLN285 _GP8));
+	ok(!$third->{stop}, 'a job seen for the second time keeps the loop going');
+	is_deeply([map { $_->{name} } @{$third->{repeated}}], [qw(Bin285 CLN285 mMDBG3)],
+		'jobs at the limit are reported in name order');
+	my $fourth = $guard->(qw(mMDBG3 Bin285 CLN285 _GP8 mMDBG3));
+	ok($fourth->{stop}, 'a pass of only repeated jobs stops final verification');
+	is_deeply($fourth->{repeated}, [
+		{ name => 'Bin285', attempts => 4 }, { name => 'CLN285', attempts => 4 },
+		{ name => '_GP8', attempts => 3 }, { name => 'mMDBG3', attempts => 4 },
+	], 'a name submitted twice in one pass counts once');
+}
+{
+	my %attempts = (mMDBG3 => 5);
+	ok(!final_verification_repeat_guard(pass_jobs => ['mMDBG3', 'ProtalBatch.1.3'],
+			attempts => \%attempts)->{stop},
+		'one new job keeps final verification going (default limit)');
+	ok(!final_verification_repeat_guard(pass_jobs => ['mMDBG3', ''],
+			attempts => \%attempts)->{stop},
+		'a job without a name counts as new work');
+	ok(!final_verification_repeat_guard(pass_jobs => [],
+			attempts => \%attempts)->{stop},
+		'a pass without submissions is not stopped by the guard');
+	ok(!final_verification_repeat_guard(pass_jobs => ['mMDBG3'],
+			attempts => \%attempts, max_attempts => 0)->{stop},
+		'max_attempts 0 turns the guard off');
+	ok(final_verification_repeat_guard(pass_jobs => ['mMDBG3'],
+			attempts => \%attempts)->{stop},
+		'a pass with only a repeated job stops at the default limit');
+	eval { final_verification_repeat_guard(pass_jobs => [], max_attempts => -1) };
+	like($@, qr/non-negative integer max_attempts/, 'a negative limit is rejected');
+}
 
 my $root = tempdir(CLEANUP => 1);
 $root =~ s{\\}{/}g;

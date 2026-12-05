@@ -1047,27 +1047,42 @@ sub runSCGBinner{
 	return $uncramCmd unless (@BAMS);
 	#die "runSCGBinner::@BAMS\n";
 	my $SCGbin = getProgPaths("SCGBinner");
+	my $result = "$tmpDir/scgbinner_res/SCGBINNER_result.tsv";
+	my $scgLog = "$tmpDir/scgbinner.stdout.log";
 	my $cmd = "###preparing BAMs..\n$uncramCmd\n\n";
 	$cmd .= "###Running SCGBinner...\n";
-	$cmd .= "mkdir -p $outDir\n";
+	$cmd .= "mkdir -p $outDir $tmpDir\n";
 	$cmd .= "set +e\n";
+	# Keep a copy of SCGBinner's log (stdout) to see why it gave no result.
 	$cmd .= "$SCGbin -a $fna -o $tmpDir -b \"" . join(" ",@BAMS)
-		. "\" -t $cores -p $batchSize\n";
-	$cmd .= "scgbinner_status=\$?\nset -e\n";
-	$cmd .= "if [[ \$scgbinner_status -ne 0 ]]; then\n";
-	$cmd .= "  echo \"ERROR: SCGBinner failed after preflight found $eligibleContigs "
+		. "\" -t $cores -p $batchSize | tee $scgLog\n";
+	$cmd .= "scgbinner_status=\${PIPESTATUS[0]}\nset -e\n";
+	# SCGBinner seeds its bins with contigs that carry single-copy marker genes.
+	# When it finds none ("Single copy number: 0"), it cannot rank its
+	# clusterings, crashes in get_final_result (often with exit status 0) and
+	# writes no result: the assembly has no bins, which is a valid outcome.
+	# No early exit: the caller appends the commands that publish Binning.stone.
+	$cmd .= "if [[ ! -e $result ]] && grep -Eq "
+		. "'Single copy number:[[:space:]]*0[[:space:]]*\$' $scgLog; then\n";
+	$cmd .= "  echo \"SCGBinner found no contigs with single-copy marker genes to seed bins "
+		. "(exit status \$scgbinner_status); publishing an empty bin assignment\"\n";
+	$cmd .= "  " . join("\n  ", split /\n/, emptyBinnerAssignmentCommand($outDir, $nm)) . "\n";
+	$cmd .= "else\n";
+	$cmd .= "  if [[ \$scgbinner_status -ne 0 ]]; then\n";
+	$cmd .= "    echo \"ERROR: SCGBinner failed after preflight found $eligibleContigs "
 		. "contigs >=1000 bp and selected batch size $batchSize. "
 		. "Inspect the preceding SCGBinner marker and feature-generation messages.\" >&2\n";
-	$cmd .= "  exit \$scgbinner_status\nfi\n";
-	$cmd .= "if [[ ! -e $tmpDir/scgbinner_res/SCGBINNER_result.tsv ]]; then\n";
-	$cmd .= "  echo \"ERROR: SCGBinner exited successfully but did not create "
-		. "scgbinner_res/SCGBINNER_result.tsv\" >&2\n  exit 1\nfi\n";
+	$cmd .= "    exit \$scgbinner_status\n  fi\n";
+	$cmd .= "  if [[ ! -e $result ]]; then\n";
+	$cmd .= "    echo \"ERROR: SCGBinner exited successfully but did not create "
+		. "scgbinner_res/SCGBINNER_result.tsv\" >&2\n    exit 1\n  fi\n";
 	# SCGBinner numbers real bins from 0, but MATAFILER treats bin 0 as
 	# "unbinned" (MetaBAT2 convention), so shift every label up by one.
-	$cmd .= "awk -F'\\t' -v OFS='\\t' "
+	$cmd .= "  awk -F'\\t' -v OFS='\\t' "
 		. q('NF { if (NF < 2 || $2 !~ /^[0-9]+$/) { print "ERROR: unexpected SCGBinner label at line " NR ": " $0 > "/dev/stderr"; exit 1 } $2 = $2 + 1 } { print }')
-		. " $tmpDir/scgbinner_res/SCGBINNER_result.tsv > $outDir/$nm.tmp\n";
-	$cmd .= "mv $outDir/$nm.tmp $outDir/$nm\n";
+		. " $result > $outDir/$nm.tmp\n";
+	$cmd .= "  mv $outDir/$nm.tmp $outDir/$nm\n";
+	$cmd .= "fi\n";
 	$cmd .= "rm -rf $tmpDir\n";##$outDir/scgbinner_res $outDir/data_augmentation\n";
 	return $cmd;
 }

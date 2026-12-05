@@ -14,6 +14,7 @@ our @EXPORT_OK = qw(
 	priority_outputs_complete
 	parse_loop_spec
 	should_rerun_locked_window
+	final_verification_repeat_guard
 	assembly_cores_for_input
 	assembly_group_output_dirs
 	balanced_parallel_batches
@@ -560,6 +561,37 @@ sub should_rerun_locked_window {
 	# values such as 10 active jobs among 1,000 samples do not qualify.
 	return ($active_jobs <= $active_job_threshold
 		|| $active_jobs * 100 < $sample_count) ? 1 : 0;
+}
+
+# Every job of a final verification pass leaves the scheduler before the next
+# full pass starts, so a job submitted again under the same name in a later
+# pass ended without completing its step. Once every job of a pass has been
+# submitted max_attempts times, more passes only repeat the same failures.
+# pass_jobs holds the job names one pass submitted; attempts (name => count)
+# is updated in place, once per name and pass. A job without a name counts as
+# new work. max_attempts 0 turns the guard off.
+sub final_verification_repeat_guard {
+	my (%args) = @_;
+	my $attempts = $args{attempts} || {};
+	my $max_attempts = defined $args{max_attempts} ? $args{max_attempts} : 3;
+	die "final_verification_repeat_guard requires a non-negative integer max_attempts\n"
+		unless $max_attempts =~ /^\d+$/;
+	my (%pass, $unnamed);
+	for my $name (@{$args{pass_jobs} || []}) {
+		if (!defined($name) || $name eq '') {
+			$unnamed = 1;
+			next;
+		}
+		$pass{$name} = 1;
+	}
+	$attempts->{$_}++ for keys %pass;
+	my @repeated = sort grep { $attempts->{$_} >= $max_attempts } keys %pass;
+	my $new_work = $unnamed
+		|| grep { $attempts->{$_} < $max_attempts } keys %pass;
+	return {
+		stop => ($max_attempts > 0 && @repeated && !$new_work) ? 1 : 0,
+		repeated => [map { { name => $_, attempts => $attempts->{$_} } } @repeated],
+	};
 }
 
 sub rolling_completed_frontier {

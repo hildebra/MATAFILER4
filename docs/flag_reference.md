@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.3.2` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.3.3` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.72` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.56` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.60` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -74,6 +74,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-to` | integer | `999999999999` | stable | stop at which samples from map file? |
 | `-loopTillComplete` | string | `"0"` | advanced | Repeat samples in rolling windows until complete, then run one full verification pass. Syntax `X:Y` sets the pass budget and window size; statistics are collected only after a clean full pass. Options that delete outputs on every pass (e.g. `-reAssembleMG`, `-redoBinning`, `-reProfileFunct`, `-reParseFunct`, `-reProfileRibosome`, `-rewriteGenePred`, `-redoContigStats`, `-redo2ndmap`, `-redoFails`) are rejected in combination with it. |
 | `-loopTillCompleteActiveJobs` | integer | `3` | advanced | Start the next rolling pass once at most this many window jobs are still running. |
+| `-loopTillCompleteMaxAttempts` | integer | `3` | advanced | Stop the final verification of `-loopTillComplete` once every job of a pass has been submitted this many times in it (the same jobs keep failing); the jobs and their logs are listed. `0` never stops. |
 | `-schedulerPollSeconds` | integer | `20` | advanced | Seconds between scheduler queries while `loopTillComplete` waits. Values must be positive. |
 | `-schedulerCapacityCheckJobs` | integer | `10` | advanced | Refresh the exact Slurm job count after this many submissions, or sooner at `-maxConcurrentJobs`. |
 | `-excludeNodes` | string | `""` | stable | exclude certain nodes? |
@@ -155,7 +156,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-Binner`, `-MetaBat2`, `-binSpeciesMG` | integer | `0` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder (not installed by installer.sh), 4: GenomeFace (install with `installer.sh --with-genomeface`), 5: SCGBinner |
+| `-Binner`, `-MetaBat2`, `-binSpeciesMG` | integer | `0` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder (not installed by installer.sh), 4: GenomeFace (install with `installer.sh --with-genomeface`), 5: SCGBinner (an assembly in which SCGBinner finds no contigs with single-copy marker genes gets an empty bin assignment) |
 | `-BinnerCores` | integer | `9` | stable | cores used for Binning process (and checkM) |
 | `-BinnerMem` | integer | `0` | stable | define binning memory, Gb, 0=auto |
 | `-minBinnerAssemblyMB` | float | `2` | stable | Skip binning when the assembly holds fewer million sequence bases; empty binner outputs are published instead. `0` disables the cutoff. |

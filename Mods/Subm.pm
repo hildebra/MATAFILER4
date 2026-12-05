@@ -836,6 +836,7 @@ sub qsubSystem($ $ $ $ $ $ $ $ $ $){
 	#a supervised stage (Mods::JobGraph) records its jobs here and submits them itself as their prerequisites finish
 	return jobGraphRecord($optHR->{jobGraph}, @_) if (ref($optHR) eq 'HASH' && ref($optHR->{jobGraph}) eq 'HASH');
 	my $requestedJobName = $jname;
+	my $scriptFile = $tmpsh;
 	#$doSync, 5th arg
 	#14,12G
 	#die $tmpsh."\n";
@@ -1158,6 +1159,7 @@ sub qsubSystem($ $ $ $ $ $ $ $ $ $){
 			print "Submitted $requestedJobName as job $jname\n";
 			$optHR->{submittedJobRecords}{$jname} = {
 				requested_name => $requestedJobName,
+				script => $scriptFile,
 			};
 		}
 		# Only record a lock owner after the scheduler has accepted the job.

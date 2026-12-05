@@ -217,6 +217,31 @@ my $mean_simulated_length = $total_simulated_length / @ctga_lengths;
 cmp_ok($mean_simulated_length, '>', 2_600, 'simulated mean length remains near the request');
 cmp_ok($mean_simulated_length, '<', 3_400, 'simulated mean length remains near the request');
 
+# A length template larger than --length-sample-size is read only in part. The
+# decompressor of a .gz template is then cut off, which must not fail the run.
+my $template_fastq = File::Spec->catfile($tmp, 'long.template.fq.gz');
+my $template_text = join '', map {
+	"\@long$_\n" . ('ACGT' x (500 + $_ % 50)) . "\n+\n" . ('I' x (4 * (500 + $_ % 50))) . "\n"
+} 1 .. 2_000;
+gzip(\$template_text => $template_fastq)
+    or die "Cannot create $template_fastq: $GzipError";
+my $templated_fastq = File::Spec->catfile($tmp, 'templated.fastq.gz');
+my $template_err = gensym;
+my $template_pid = open3(undef, my $template_out, $template_err,
+    $^X, '-I' . $root, $simulator,
+    '--assembly', $synthetic_fasta, '--coverage', $synthetic_coverage,
+    '--breakpoints', $breakpoint_tsv, '--output', $templated_fastq,
+    '--mean-read-length', 3_000, '--length-template', $template_fastq,
+    '--length-sample-size', 10, '--seed', 7);
+my $template_stdout = do { local $/; <$template_out> };
+my $template_stderr = do { local $/; <$template_err> };
+waitpid($template_pid, 0);
+is($? >> 8, 0, 'a length template larger than the sample size is read in part')
+    or diag($template_stderr);
+unlike($template_stderr, qr/Cannot close length template/,
+       'stopping early in a compressed length template is not reported as an error');
+ok(-s $templated_fastq, 'synthetic reads are written with a partly read length template');
+
 my $legacy_coverage = File::Spec->catfile($tmp, 'Coverage.median.percontig.gz');
 my $legacy_coverage_text = "ctgA\t1\nlast\t1\n";
 gzip(\$legacy_coverage_text => $legacy_coverage)

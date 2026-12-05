@@ -15,6 +15,7 @@ flow related	from	integer	0	stable	$FROM1	start at which samples from map file?
 flow related	to	integer	999999999999	stable	$TO1	stop at which samples from map file?
 flow related	loopTillComplete	string	"""0"""	advanced	$loop2completion	loop over assigned samples with a rolling completed frontier; run one immediate final full verification, then wait for all invocation jobs before any further full pass
 flow related	loopTillCompleteActiveJobs	integer	3	advanced	$MFconfig{loopTillCompleteActiveJobs}	start the next loop pass once no more than this many submitted jobs are actually running
+flow related	loopTillCompleteMaxAttempts	integer	3	advanced	$MFconfig{loopTillCompleteMaxAttempts}	stop the final verification once every job of a pass was submitted this many times in it (0: never stop)
 flow related	schedulerPollSeconds	integer	20	advanced	$MFconfig{schedulerPollSeconds}	seconds between loopTillComplete scheduler queries while waiting
 flow related	schedulerCapacityCheckJobs	integer	10	advanced	$MFconfig{schedulerCapacityCheckJobs}	refresh exact running plus pending Slurm count after this many accepted submissions
 flow related	excludeNodes	string	""""""	stable	$MFconfig{excludeNodes}	exclude certain nodes?
