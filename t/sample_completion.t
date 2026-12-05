@@ -13,6 +13,7 @@ use Mods::SampleCompletion qw(
 	completion_component_evidence completion_record_needs_refresh
 	read_sample_completion write_sample_completion invalidate_sample_completion
 );
+use Mods::WorkflowControl qw(input_size_changed);
 
 sub write_file {
 	my ($path, $content) = @_;
@@ -309,6 +310,41 @@ is($record->{outcome}{status}, 'skipped_cleaned_empty',
 	'a zero-record cleaned input retains its explicit terminal outcome');
 is($record->{outcome}{cleaned_input_scope}, 'primary',
 	'cleaned-empty outcome records the read scope that became empty');
+
+# A too-small sample is reopened when its input size changed. Sizes are
+# bytes / 2^20, and the sentinel's JSON keeps 15 significant digits: the same
+# size computed again must not count as changed (it reopened such samples on
+# every loop pass).
+{
+	my ($primary_bytes, $support_bytes) = (40_001, 121_634_567);
+	my ($primary_mb, $support_mb) = map { $_ / (1024 * 1024) } $primary_bytes, $support_bytes;
+	my $small_root = File::Spec->catdir($root, 'S2');
+	write_sample_completion(
+		root => $small_root, sample => 'S2', request_signature => $signature,
+		present_assembly => 0, components => {},
+		outcome => {
+			status => 'skipped_too_small',
+			input_size_mb => {primary => $primary_mb, supplementary => $support_mb,
+				total => $primary_mb + $support_mb},
+		},
+		metagstats => stats_record(),
+	);
+	my ($small, $small_error) = read_sample_completion(
+		root => $small_root, sample => 'S2', request_signature => $signature,
+	);
+	my $stored = $small->{outcome}{input_size_mb};
+	ok(defined($small) && $stored->{primary} != $primary_mb,
+		'the stored size lost digits in the JSON (the case being tested)')
+		or diag($small_error // '');
+	ok(!input_size_changed($primary_mb, $stored->{primary}),
+		'the same primary size read back from the sentinel is unchanged');
+	ok(!input_size_changed($support_mb, $stored->{supplementary}),
+		'the same supplementary size read back from the sentinel is unchanged');
+	ok(input_size_changed(($primary_bytes + 1) / (1024 * 1024), $stored->{primary}),
+		'one more byte of input is a changed size');
+	ok(input_size_changed(0, $stored->{primary}), 'input that became empty is a changed size');
+	ok(!input_size_changed(0, undef), 'a missing stored size equals an empty input');
+}
 
 my $decoded = read_json($path);
 $decoded->{schema_version} = 2;

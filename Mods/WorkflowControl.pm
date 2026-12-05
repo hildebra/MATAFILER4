@@ -28,6 +28,7 @@ our @EXPORT_OK = qw(
 	deferred_command_dependencies
 	commands_are_lightweight_filesystem
 	input_terminal_status
+	input_size_changed
 	cleaned_primary_libraries_empty
 	sample_empty_marker_reason
 	reconcile_sample_empty_marker
@@ -147,6 +148,17 @@ sub input_terminal_status {
 	return 'skipped_empty_input' if $input_size_mb == 0;
 	return 'skipped_too_small' if $input_size_mb < $threshold_mb;
 	return '';
+}
+
+# Input sizes in MB are bytes / 2^20. The completion sentinel stores them as
+# JSON with 15 significant digits, so a stored size read back usually differs
+# from the same size computed again in its last digits. Sizes count as changed
+# only when they differ by at least half a byte.
+sub input_size_changed {
+	my ($current_mb, $stored_mb) = @_;
+	my $difference_bytes = abs((0 + ($current_mb || 0)) - (0 + ($stored_mb || 0)))
+		* 1024 * 1024;
+	return $difference_bytes >= 0.5 ? 1 : 0;
 }
 
 sub _fastq_file_has_records {

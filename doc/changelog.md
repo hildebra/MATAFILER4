@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-05 — MATAF4 4.3.4: too-small samples are no longer reopened on every pass
+
+- **Problem:** a sample closed as too small (or empty) is reopened when its input size changed since. The completion sentinel stores the sizes in MB (bytes / 2^20) as JSON, which keeps 15 significant digits, and the check compared them with the freshly computed sizes exactly. For about 93% of byte counts the stored value differs in its last digits, so these samples were reopened on every loop pass ("primary or supplementary input size changed after the sample was skipped"), set up again and closed again: 12 samples per pass in the 355-sample run.
+- **Fix:** new `input_size_changed` in `Mods/WorkflowControl.pm` counts sizes as changed only when they differ by at least half a byte.
+- Tests: `t/sample_completion.t` (a too-small sentinel with sizes from odd byte counts, written and read back: the stored size differs, yet counts as unchanged; one more byte or an emptied input counts as changed).
+
 ## 2026-12-05 — MATAF4 4.3.3: final verification stops on jobs that keep failing; metaMDBG length template; SCGBinner without seeds
 
 - **Problem:** with `-loopTillComplete`, the final verification starts another full-range pass whenever a pass submitted anything. A job that fails every time was resubmitted forever: a 355-sample run resubmitted the same 19 jobs (17 hybrid metaMDBG assemblies, a SCGBinner job and its cleanup) in 42 passes until it was cancelled.

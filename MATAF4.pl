@@ -85,7 +85,7 @@ use Mods::WorkflowControl qw(
 	hybrid_local_scratch_gb
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
-	commands_are_lightweight_filesystem input_terminal_status cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
+	commands_are_lightweight_filesystem input_terminal_status input_size_changed cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
 );
 
 
@@ -296,7 +296,9 @@ sub createConsSNPandSVs;
 #       -loopTillCompleteMaxAttempts times (default 3) in it; it resubmitted the same failing jobs forever.
 #       split_fasta4metaMDBG.pl no longer fails when it stops early in a gzipped length template.
 #       SCGBinner without single-copy marker contigs publishes an empty bin assignment instead of failing.
-my $MATFILER_ver = "4.3.3";
+#4.3.4: 05.12.26: too-small samples are no longer reopened on every pass: the input sizes stored in the
+#       completion sentinel lost digits in its JSON, and the exact comparison saw them as changed.
+my $MATFILER_ver = "4.3.4";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -879,8 +881,9 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 			threshold_mb => $MFconfig{skipSmallSmplsMB},
 		);
 		my $storedSizes = $closedSample->{outcome}{input_size_mb} || {};
-		if ($currentPrimaryMB != ($storedSizes->{primary} || 0)
-				|| $currentSupplementaryMB != ($storedSizes->{supplementary} || 0)) {
+		# Stored sizes lost their last digits in the sentinel's JSON.
+		if (input_size_changed($currentPrimaryMB, $storedSizes->{primary})
+				|| input_size_changed($currentSupplementaryMB, $storedSizes->{supplementary})) {
 			$closedSample = undef;
 			$completionError = 'primary or supplementary input size changed after the sample was skipped';
 		} elsif ($currentTerminalStatus ne $closedSample->{outcome}{status}) {
