@@ -61,6 +61,11 @@ budget.
 Completed members of a hybrid assembly group are retained while missing members
 are resubmitted; final group assembly remains dependent on all required
 preassembly packages.
+Before binning and SNP calling use a sample's mapping, each pass checks that the
+mapping belongs to the current assembly. A mapping whose BAM/CRAM header lists
+other contigs than the assembly (a preassembly, or an assembly that was rebuilt
+since) is deleted and redone, together with its coverage, SNP and SV outputs
+(see `mapping/` in `docs/outputs.md`).
 As fully complete samples have their temporary data removed, the range start
 advances across that continuous prefix and later samples replenish the rolling
 range. After all requested output checks (or a terminal empty, empty-after-cleaning,

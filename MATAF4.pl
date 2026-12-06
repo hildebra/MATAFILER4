@@ -44,6 +44,7 @@ use Mods::IO_Tamoc_progs qw(getProgPaths setConfigFile jgi_depth_cmd inputFmtSpa
 			buildMapperIdx mapperDBbuilt decideMapper  checkMapsDoneSH greaterComputeSpace
 			bgzfArgs bgzfCmd bgzfFilesCmd bgzfTreeCmd);
 use Mods::SNP qw(SNPconsensus_vcf SVcall_vcf);
+use Mods::MappingReference qw(mapping_reference_state);
 use Mods::TamocFunc qw (cram2bsam getSpecificDBpaths getFileStr displayPOTUS bam2cram checkMF checkMFFInstall);
 use Mods::FuncTools qw(vfTabStale);
 use Mods::FlagReference qw(printFlagHelp);
@@ -132,7 +133,6 @@ sub protalVersionPreflight; sub pathIsStrictChild;
 sub metphlanMapping; sub mergeMP2Table;
 sub mOTU2Mapping; sub mergeMotu2Table; sub prepMOTU2;
 sub genoSize; sub check_map_done; sub check_depth_done;
-sub mapping_reference_matches;
 sub postprocess;
 sub reportSlurmJobFailures;
 sub setDefaultMFconfig;
@@ -298,7 +298,10 @@ sub createConsSNPandSVs;
 #       SCGBinner without single-copy marker contigs publishes an empty bin assignment instead of failing.
 #4.3.4: 05.12.26: too-small samples are no longer reopened on every pass: the input sizes stored in the
 #       completion sentinel lost digits in its JSON, and the exact comparison saw them as changed.
-my $MATFILER_ver = "4.3.4";
+#4.3.5: 06.12.26: mappings made against another assembly (a rebuilt one with the same contig prefix) are
+#       remapped for every assembler: the controller compares the BAM/CRAM header with the assembly
+#       instead of trusting the size/mtime stamp, which only hybrid runs checked.
+my $MATFILER_ver = "4.3.5";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -1094,24 +1097,30 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	my $locRedoSNPcalling =0; 
 	my $locRedoSVs = 0;
 	my $locRedoAssMapping = $MFopt{redoAssMapping};
-	# A hybrid preassembly and the final hybrid assembly intentionally use the
-	# same canonical mapping directory.  Stones and coverage files alone cannot
-	# tell which assembly an existing CRAM targets.  New mappings carry the size
-	# and mtime of their reference; once the final assembly exists, reject a
-	# missing (legacy) or non-matching stamp so preassembly CRAMs are remapped.
-	if ($MFopt{DoAssembly} == 5 && -s $finAssLoc
-			&& -e "$finalCommAssDir/$checkpointNames{assemblyDone}") {
+	# Stones and coverage files cannot tell which assembly an existing mapping
+	# targets: a hybrid preassembly and its final assembly share the mapping
+	# directory, and a rebuilt assembly keeps its path and contig prefix. The
+	# mapping's sequence dictionary is compared with the current assembly once;
+	# a match is recorded in its reference stamp, which later passes read.
+	# Without a readable BAM/CRAM, hybrid mappings still need a matching stamp.
+	if ($MFopt{map2Assembly} && $efinAssLoc) {
 		my @mappingReferenceChecks;
-		push @mappingReferenceChecks, [
-			"$finalMapDir/$SmplName-smd.reference.stat", 'primary'
-		] if ($eFinMapCovGZ);
-		push @mappingReferenceChecks, [
-			"$finalMapDir/$SmplName.sup-smd.reference.stat", 'supplementary'
-		] if ($eFinSupMapCovGZ);
+		push @mappingReferenceChecks, ['primary', "$finalMapDir/$SmplName-smd"] if ($eFinMapCovGZ);
+		push @mappingReferenceChecks, ['supplementary', "$finalMapDir/$SmplName.sup-smd"] if ($eFinSupMapCovGZ);
 		for my $referenceCheck (@mappingReferenceChecks) {
-			my ($stamp, $kind) = @{$referenceCheck};
-			next if mapping_reference_matches($stamp, $finAssLoc);
-			print "Hybrid $kind mapping does not identify the current final assembly; remapping $SmplName\n";
+			my ($kind, $stem) = @{$referenceCheck};
+			my ($alignment) = grep { -s $_ } map { "$stem.$_" } ($bamcramMap, 'cram', 'bam');
+			my $state = mapping_reference_state(
+				alignment => $alignment,
+				reference => $finAssLoc,
+				stamp => "$stem.reference.stat",
+				samtools => $smtBin,
+				require_stamp => $MFopt{DoAssembly} == 5,
+			);
+			print "Warning: $state->{warning}\n" if (defined $state->{warning});
+			next if $state->{ok};
+			print "The $kind mapping of $SmplName does not match the current assembly "
+				."($state->{reason}); remapping it to $finAssLoc\n";
 			$locRedoAssMapping = 1;
 			last;
 		}
@@ -4311,24 +4320,6 @@ sub spaceInAssGrp{
 		$primaryInputSize *= $totalSmpls / $knownSmpls;
 	}
 	return $primaryInputSize + $supportInputSize;
-}
-
-sub mapping_reference_matches {
-	my ($stamp, $reference) = @_;
-	my @stampStat = stat($stamp);
-	my @referenceStat = stat($reference);
-	return 0 unless (@stampStat && $stampStat[7] > 0
-		&& @referenceStat && $referenceStat[7] > 0);
-	open my $stampFH, '<', $stamp or return 0;
-	my $line = <$stampFH>;
-	close $stampFH;
-	# GNU stat does not interpret \t in --format consistently across deployed
-	# versions.  Accept the short-lived literal "\\t" format as well as normal
-	# whitespace so mappings produced by the affected release remain usable.
-	return 0 unless defined($line) && $line =~ /^(\d+)(?:\s+|\\t)(\d+)\s*$/;
-	my ($recordedSize, $recordedMtime) = ($1, $2);
-	return $recordedSize == $referenceStat[7]
-		&& $recordedMtime == $referenceStat[9];
 }
 
 sub rmEmptySmpls{

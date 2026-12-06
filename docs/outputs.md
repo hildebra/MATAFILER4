@@ -191,6 +191,8 @@ The `mapping/` directory stores sample-named read mappings to the assembly, usua
 mapping/unaligned/
 ```
 
+Next to each mapping, `<SmplID>-smd.reference.stat` (and `<SmplID>.sup-smd.reference.stat` for support reads) records the size and modification time of the assembly file it was mapped to. When a rerun finds that the assembly has changed since (for example a hybrid preassembly replaced by the final assembly, or a rebuilt assembly with the same contig prefix), MATAFILER compares the contig names and lengths in the BAM/CRAM header with the assembly. If they differ, it deletes the mapping with its coverage, SNP and SV results and maps the sample again. A matching mapping gets a `verified` line in this file, so later passes skip the comparison.
+
 A sample is ready to be incorporated into a gene catalog when assembly, gene prediction, contig statistics and mapping-derived coverage outputs are complete.
 
 ## Gene catalog outputs

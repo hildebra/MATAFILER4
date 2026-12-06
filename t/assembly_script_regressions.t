@@ -118,7 +118,7 @@ write_file($alignment, "\@HD\tVN:1.6\n\@SQ\tSN:preassembly_contig\tLN:4\n");
 	'--assembly', $assembly, '--samtools', $fake_samtools,
 	'--sample-dirs', $tmp);
 isnt($status, 0, 'binning reference validator rejects a stale preassembly CRAM');
-like($errors, qr/mapping\/reference mismatch.*missing 'preassembly_contig'/is,
+like($errors, qr/mapping\/reference mismatch.*next MATAFILER pass remaps.*contig 'preassembly_contig' of the mapping is not in the assembly/is,
 	'reference mismatch failure identifies the stale contig and required remap');
 
 unlink $alignment or die $!;
