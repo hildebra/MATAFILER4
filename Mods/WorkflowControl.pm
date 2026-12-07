@@ -30,6 +30,7 @@ our @EXPORT_OK = qw(
 	input_terminal_status
 	input_size_changed
 	terminal_member_reopen_reason
+	startup_lock_removable
 	cleaned_primary_libraries_empty
 	sample_empty_marker_reason
 	reconcile_sample_empty_marker
@@ -160,6 +161,22 @@ sub input_size_changed {
 	my $difference_bytes = abs((0 + ($current_mb || 0)) - (0 + ($stored_mb || 0)))
 		* 1024 * 1024;
 	return $difference_bytes >= 0.5 ? 1 : 0;
+}
+
+# -rmSmplLocks removes the sample locks that exist when MATAFILER starts (left
+# by crashed or cancelled jobs): only on the first visit of each lock file in
+# this run, and only if the file is older than the run (run_started, epoch
+# seconds). Any other lock lists jobs this run submitted, also for another
+# member of the sample's assembly group, and the sample must be skipped while
+# they are queued or running. visited (lock => count) is updated in place.
+sub startup_lock_removable {
+	my (%args) = @_;
+	my $first_visit = !$args{visited}{$args{lock}}++;
+	return 0 unless $args{remove_locks} && $first_visit;
+	my @lock_stat = stat($args{lock});
+	return 0 if @lock_stat && defined($args{run_started})
+		&& $lock_stat[9] >= $args{run_started};
+	return 1;
 }
 
 # Why a closed empty (or otherwise skipped) last member of an assembly group

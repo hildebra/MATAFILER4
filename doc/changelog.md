@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07 — MATAF4 4.3.8: -rmSmplLocks keeps the locks of this run's own jobs
+
+- **Problem:** after 4.3.7, the 355-sample run submitted the binning of group 23BR142 seven times within a minute (job `Bin276`, all with the script `mMUCO54s9/LOGandSUB/BinnerSC.sh`). With `-loopTillComplete`, the next pass starts once at most `-loopTillCompleteActiveJobs` (3) of the previous pass's jobs are executing; a pass that submitted only the binning job was followed at once by the next. The sample lock, which records that job, should make the next pass skip the sample. But `-rmSmplLocks 1` removed every lock on every pass, including those this run had just written, so each pass submitted the binning again. This applies to any job of a loop run with `-rmSmplLocks 1`, which MATAF4 also sets by itself when the user has no jobs in the queue at start.
+- **Fix:** `-rmSmplLocks` removes a sample's lock only on the first visit of that sample in the run, and only if the lock file is older than the run (new `startup_lock_removable` in `Mods/WorkflowControl.pm`). Any other lock is handled as with `-rmSmplLocks 0`: the sample is skipped while its jobs are queued or running and the lock is released when they have finished. The rescan of a pass that skipped locked samples now also runs with `-rmSmplLocks 1` when such locks were seen.
+- **Existing runs:** cancel the extra copies of a job that was submitted several times, keeping one.
+- Docs: `docs/usage.md`, `docs/flag_reference.md` and `docs/MATAF4_flag_inventory.tsv` (`-rmSmplLocks`).
+- Tests: `t/workflow_control.t` (`startup_lock_removable`: a lock from before the run is removed on its first visit only; a lock written since the run started is kept, even on its first visit; nothing is removed without the option).
+
 ## 2026-12-07 — MATAF4 4.3.7: an empty last member of an assembly group submits the group's binning
 
 - **Problem:** in the 355-sample run (`-Binner 5`), 17 samples never closed and no job was submitted for them. They were the members of three assembly groups (22BR420, 23BR142, 21BR347) whose last member in the map was empty or too small (mMUCO30s9, mMUCO54NC, mMUCO15NC). The group's binning is submitted only by its last member, and every member needs that binning to close. An empty last member started the co-assembly (since 4.2.11) but was then closed as too small before it reached the binning step, so the binning never ran. The other members waited for it on every pass without any job, and the loop ended with "Final full-range verification completed".

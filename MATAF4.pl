@@ -86,7 +86,7 @@ use Mods::WorkflowControl qw(
 	hybrid_local_scratch_gb
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
-	commands_are_lightweight_filesystem input_terminal_status input_size_changed terminal_member_reopen_reason cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
+	commands_are_lightweight_filesystem input_terminal_status input_size_changed terminal_member_reopen_reason startup_lock_removable cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
 );
 
 
@@ -305,7 +305,9 @@ sub createConsSNPandSVs;
 #       that are not closed and why. -forceWriteStats 1 writes the table for the closed samples.
 #4.3.7: 07.12.26: an empty last member of an assembly group submits the group's binning; the other
 #       members waited for that binning forever, without any job.
-my $MATFILER_ver = "4.3.7";
+#4.3.8: 07.12.26: -rmSmplLocks removes only locks from before the run; it removed this run's own locks on
+#       every loop pass, so the next pass submitted still running jobs again (7 copies of one binning).
+my $MATFILER_ver = "4.3.8";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -589,6 +591,8 @@ my $loopFinalVerification = 0;
 # each job name was submitted during final verification.
 my (%loopFinalSeenJobIds, %loopFinalJobAttempts);
 my $loopSawActiveLocks = 0;
+# Sample locks visited in this run: -rmSmplLocks removes a lock only on its first visit.
+my %sampleLockVisited;
 $QSBoptHR->{nonblockingMaxConcurrentJobs} = $runOptions{loopCount} ? 1 : 0;
 primeLoopSchedulerSnapshot($from, $to) if $runOptions{loopCount};
 
@@ -669,8 +673,15 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		loop2C_check($cAssGrp,\@sampleDeps);next;}
 	}
 	my $smplLockF = "$logDir/$MFcontstants{DefaultSampleLock}";
+	# -rmSmplLocks clears stale locks from before this run. Locks this run wrote
+	# hold its own queued or running jobs: removing them on a later loop pass
+	# made that pass submit the same jobs again.
+	my $removeStaleLock = startup_lock_removable(
+		remove_locks => $MFconfig{rmSmplLocks},
+		visited => \%sampleLockVisited, lock => $smplLockF, run_started => $^T,
+	);
 	if (-e $smplLockF){
-		if ($MFconfig{rmSmplLocks}){ system "rm -f $smplLockF";
+		if ($removeStaleLock){ system "rm -f $smplLockF";
 		} else {
 			my $activeLockJobs = sampleLockActiveJobs($smplLockF, $QSBoptHR);
 			if (defined($activeLockJobs) && $activeLockJobs == 0) {
@@ -3450,8 +3461,11 @@ sub loop2C_check(){
 			my $rerunLockedWindow = 0;
 			# A pass that submitted work already reruns after its dependency wait.
 			# Check the scheduler only for a no-op pass that may have skipped locks.
+			# -rmSmplLocks removes only the locks from before this run, so a pass
+			# can still skip samples locked by this run's own jobs.
+			my $locksMaySkip = !$MFconfig{rmSmplLocks} || $loopSawActiveLocks;
 			if (!$loopFinalVerification && !$capacityDeferred && $runOptions{submit}
-					&& !$MFconfig{rmSmplLocks} && $submittedThisIteration == 0) {
+					&& $locksMaySkip && $submittedThisIteration == 0) {
 				$activeJobs = numActiveUserJobs(
 					$QSBoptHR, 1, [keys %loopSubmittedJobIds],
 				);
@@ -3459,7 +3473,7 @@ sub loop2C_check(){
 					active_jobs => $activeJobs,
 					sample_count => $to - $from,
 					active_job_threshold => $MFconfig{loopTillCompleteActiveJobs},
-					remove_locks => $MFconfig{rmSmplLocks},
+					remove_locks => !$locksMaySkip,
 				);
 			}
 			if ($rerunLockedWindow

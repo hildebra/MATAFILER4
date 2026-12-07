@@ -17,7 +17,7 @@ use Mods::WorkflowControl qw(
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
 	commands_are_lightweight_filesystem input_terminal_status cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
-	terminal_member_reopen_reason
+	terminal_member_reopen_reason startup_lock_removable
 );
 
 is(assembly_cores_for_input(input_mb => 0, configured_cores => 0), 8,
@@ -488,6 +488,35 @@ unlike($spades_inputs, qr/--pe2-/, 'coassembly does not create an unsupported se
 		'a single-sample group has no shared work');
 	is(terminal_member_reopen_reason(%last, assembly_requested => 0), '',
 		'no assembly requested, no group work');
+}
+
+# -rmSmplLocks removes only the locks from before this run. It removed every
+# lock on every loop pass, also those of this run's queued or running jobs, so
+# the next pass submitted the same group binning again (7 copies in one run).
+{
+	my $lock_root = tempdir(CLEANUP => 1);
+	my $stale = File::Spec->catfile($lock_root, 'stale.lock');
+	my $fresh = File::Spec->catfile($lock_root, 'fresh.lock');
+	for my $path ($stale, $fresh) {
+		open my $fh, '>', $path or die $!; print {$fh} "123\n"; close $fh or die $!;
+	}
+	my $run_started = time - 60;
+	utime($run_started - 3600, $run_started - 3600, $stale) or die $!;
+	my %visited;
+	my %args = (remove_locks => 1, visited => \%visited, run_started => $run_started);
+	is(startup_lock_removable(%args, lock => $stale), 1,
+		'a lock from before the run is removed on its first visit');
+	is(startup_lock_removable(%args, lock => $stale), 0,
+		'a lock found again on a later pass is not removed');
+	is(startup_lock_removable(%args, lock => $fresh), 0,
+		'a lock written since the run started is not removed, even on its first visit');
+	is(startup_lock_removable(%args, lock => File::Spec->catfile($lock_root, 'none.lock')), 1,
+		'a missing lock does not change the answer (nothing to remove)');
+	my %other_visits;
+	is(startup_lock_removable(remove_locks => 0, visited => \%other_visits,
+		run_started => $run_started, lock => $stale), 0,
+		'without -rmSmplLocks no lock is removed');
+	is($other_visits{$stale}, 1, 'the visit is counted either way');
 }
 
 done_testing;

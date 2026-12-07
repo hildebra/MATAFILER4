@@ -104,7 +104,14 @@ reruns the current expanded range when at least one job remains active and the
 count is either below 3 or strictly below 1% of the range's sample count. These
 rescans consume the configured pass allowance; one additional final rescan is
 permitted, after which normal overlap or window advancement resumes. This guard
-does not run for dry runs, lock-removal mode, or when no scheduler jobs remain.
+does not run for dry runs or when no scheduler jobs remain.
+
+`-rmSmplLocks 1` (also set automatically when you have no jobs in the queue at
+start) removes only locks from before this run, left by crashed or cancelled
+jobs: on the first visit of each sample, and only if the lock file is older
+than the run. Locks written by this run list its own queued or running jobs;
+a later loop pass skips such a sample until they have finished, as with
+`-rmSmplLocks 0`, so the same jobs are not submitted twice.
 
 At the beginning of each loop pass, sample lock job IDs are collected first.
 MATAFILER4 uses one `squeue` snapshot and bounded, multi-job `sacct` calls for
