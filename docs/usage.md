@@ -80,7 +80,12 @@ binner work also invalidate the affected sentinel before changing outputs.
 When rolling processing reaches its normal end, MATAFILER4 makes one final
 full-range verification pass. Statistics are published only after a full-range
 pass finds neither newly submitted work nor active sample locks, and the summary
-stage reads each closed sample metagStats record directly from its sentinel. The
+stage reads each closed sample metagStats record directly from its sentinel.
+`metagStats.txt` is written only when every sample of the map is closed (finished,
+or skipped as empty or too small). The final message says whether it was
+written; if not, it names the samples that are not closed (at most 10) and why,
+e.g. `no completion record`. `-forceWriteStats 1` writes the table for the
+closed samples anyway. The
 first full-range pass starts immediately. If it finds active locks or submits
 more work, MATAFILER4 waits until every pending or running job submitted by this
 invocation has left the scheduler before making another full-range pass.

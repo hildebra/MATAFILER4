@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.3.5` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.3.6` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.72` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.56` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.60` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -86,7 +86,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-silent` | flag | `0` | stable | Suppress routine progress messages. |
 | `-maxUnzpJobs` | integer | `20` | stable | how many unzip jobs to run in parallel (not to overload HPC IO). Default:20 |
 | `-skipSmallSmplsMB` | integer | `1` | stable | skip samples with a combined input smaller than this in MB (raw file size, independent of compressed or raw) |
-| `-forceWriteStats` | integer | `0` | stable | force (re)writing of the metagStats report and text file |
+| `-forceWriteStats` | integer | `0` | stable | force (re)writing of the metagStats report and text file; with 1, metagStats.txt is written even when some samples are not closed (it then lists only the closed samples) |
 
 ## File structure
 

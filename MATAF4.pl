@@ -58,7 +58,7 @@ use Mods::SampleCompletion qw(
 	completion_component_evidence
 	completion_record_needs_refresh
 	read_sample_completion write_sample_completion
-	invalidate_sample_completion
+	invalidate_sample_completion collect_cohort_completion cohort_stats_report
 );
 use Mods::RibosomeState qw(
 	compress_ribosome_hierarchies
@@ -301,7 +301,9 @@ sub createConsSNPandSVs;
 #4.3.5: 06.12.26: mappings made against another assembly (a rebuilt one with the same contig prefix) are
 #       remapped for every assembler: the controller compares the BAM/CRAM header with the assembly
 #       instead of trusting the size/mtime stamp, which only hybrid runs checked.
-my $MATFILER_ver = "4.3.5";
+#4.3.6: 07.12.26: the final message says whether metagStats.txt was written; if not, it names the samples
+#       that are not closed and why. -forceWriteStats 1 writes the table for the closed samples.
+my $MATFILER_ver = "4.3.6";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -1741,6 +1743,9 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 				);
 			} else {
 				delete $loopSampleCompleted{$JNUM};
+				print "Empty sample $SmplName remains open: "
+					.($emptyCleanupComplete ? "scratch directory $smplTmpDir was not removed"
+						: "finished-sample cleanup failed")."\n";
 			}
 		} else {
 			delete $loopSampleCompleted{$JNUM};
@@ -3698,22 +3703,19 @@ sub postprocess{
 	#global clean up cmds (like DB removals from scratch)
 	print "Postprocessing:\n";
 	my $statsStarted = clock_gettime(CLOCK_MONOTONIC);
+	# Every sample of the map, also those this run did not visit (locked, ignored
+	# or outside -from/-to): metagStats.txt covers the whole map.
+	my $cohort = {records => {}, open => []};
 	if ($MFconfig{alwaysDoStats}) {
+		$cohort = collect_cohort_completion(
+			samples => [map { $map{$_}{SmplID} } @samples],
+			contexts => $runReport{context},
+		);
 		$runReport{samples} = {};
 		$runReport{present_assemblies} = 0;
 		$runReport{empty_samples} = {};
 		for my $sampleName (@{$runReport{order}}) {
-			my $context = $runReport{context}{$sampleName} || next;
-			my ($closedSample, $error) = read_sample_completion(
-				path => $context->{sentinel},
-				sample => $sampleName,
-				request_signature => $context->{request_signature},
-			);
-			if (!$closedSample) {
-				warn "Skipping metagStats for open sample $sampleName ($error)\n"
-					unless $error eq 'missing';
-				next;
-			}
+			my $closedSample = $cohort->{records}{$sampleName} || next;
 			$runReport{samples}{$sampleName} = $closedSample->{metagstats};
 			$runReport{present_assemblies}++ if $closedSample->{present_assembly};
 			my $outcomeStatus = $closedSample->{outcome}{status} || '';
@@ -3758,27 +3760,27 @@ sub postprocess{
 		close $previous;
 		$prevRep-- if $prevRep;
 	}
-	my $allMappedSamplesVisited =
-		scalar(keys %{$d2Inputs{samples}}) == scalar(@samples);
-	my $completeCohortReport = $allMappedSamplesVisited
-		&& scalar(keys %{$runReport{samples}}) == scalar(@samples);
-
-
-	if (%{$runReport{samples}} && $completeCohortReport) {
+	# The table is written only when every sample of the map is closed, unless
+	# -forceWriteStats 1 asks for it anyway. The final message says which.
+	my $completeCohortReport = $MFconfig{alwaysDoStats} && !@{$cohort->{open}};
+	my $cohortSize = scalar(keys %{$cohort->{records}}) + scalar(@{$cohort->{open}});
+	my $statsReport = '';
+	if (%{$runReport{samples}} && ($completeCohortReport || $MFopt{writeStats})) {
 		my $statsWriteStarted = clock_gettime(CLOCK_MONOTONIC);
-		my $statsText = _metag_stats_text($runReport{samples}, $runReport{order});
+		my $statsText = _metag_stats_text($runReport{samples},
+			[grep { exists $runReport{samples}{$_} } @{$runReport{order}}]);
 		atomic_write_text($MGSfile, $statsText, label => 'publish metagStats summary');
 		my $statsSeconds = $statsCollectionSeconds
 			+ clock_gettime(CLOCK_MONOTONIC) - $statsWriteStarted;
 		printf "Created sample summary table for %d sample(s) in %.2f s.\n",
 			scalar(keys %{$runReport{samples}}), $statsSeconds;
+		$statsReport = cohort_stats_report(written => 1, path => $MGSfile,
+			total => $cohortSize, open => $cohort->{open});
 	}
-	elsif (%{$runReport{samples}}) {
-		warn "Retaining any existing $MGSfile: only "
-			.scalar(keys %{$runReport{samples}})." of ".scalar(@samples)
-			." mapped samples have terminal records in this invocation.\n";
+	elsif ($MFconfig{alwaysDoStats}) {
+		$statsReport = cohort_stats_report(written => 0, kept => -s $MGSfile,
+			total => $cohortSize, open => $cohort->{open});
 	}
-	print "Stats in $MGSfile \n" if -s $MGSfile;
 	if ($MFopt{writeStats} && (@{$runReport{order}} > $prevRep || !-e $MGShtml ) && -s $MGSfile ){
 		my $qcMakeHTMLReport = getProgPaths("qcMakeHTMLReport");
 		my $Rpath = getProgPaths("Rpath");
@@ -3852,6 +3854,7 @@ sub postprocess{
 			scalar(keys %{$runReport{empty_samples}}) . "):\n".
 			join(",", keys %{$runReport{empty_samples}}) ."\n\n";
 	}
+	print $statsReport;
 
 
 	if ($MFopt{DoAssembly} && $completeCohortReport && $runReport{present_assemblies} > 0

@@ -27,7 +27,7 @@ flow related	rmSmplLocks	integer	0	stable	$MFconfig{rmSmplLocks}	remove existing
 flow related	silent	flag	0	stable	$MFconfig{silent}	Suppress routine progress messages.
 flow related	maxUnzpJobs	integer	20	stable	$MFconfig{maxUnzpJobs}	how many unzip jobs to run in parallel (not to overload HPC IO). Default:20
 flow related	skipSmallSmplsMB	integer	1	stable	$MFconfig{skipSmallSmplsMB}	skip samples with a combined input smaller than this in MB (raw file size, independent of compressed or raw)
-flow related	forceWriteStats	integer	0	stable	$MFopt{writeStats}	force (re)writing of the metagStats report and text file
+flow related	forceWriteStats	integer	0	stable	$MFopt{writeStats}	force (re)writing of the metagStats report and text file; with 1, metagStats.txt is written even when some samples are not closed (it then lists only the closed samples)
 file strucuture	rm_tmpdir_reads	integer	1	stable	$MFconfig{remove_reads_tmpDir}	Default 1, remove tmpdir with reads
 file strucuture	rm_tmpInput	integer	1	stable	$MFconfig{removeInputAgain}	remove raw, human / adaptor filtered reads, if sdm clean created? (and not needed any longer)
 file strucuture	reduceScratchUse	integer	1	internal/advanced	$MFconfig{rmScratchTmp}	should always be 1, unless debugging..

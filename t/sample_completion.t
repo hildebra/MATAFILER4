@@ -12,6 +12,7 @@ use Mods::SampleCompletion qw(
 	sample_completion_path completion_request_signature
 	completion_component_evidence completion_record_needs_refresh
 	read_sample_completion write_sample_completion invalidate_sample_completion
+	collect_cohort_completion cohort_stats_report
 );
 use Mods::WorkflowControl qw(input_size_changed);
 
@@ -365,6 +366,68 @@ write_file($path, "not JSON\n");
 ($record, $error) = read_sample_completion(root => $sample_root, sample => 'S1');
 ok(!defined($record), 'malformed sentinel is rejected');
 like($error, qr/invalid JSON/, 'malformed sentinel reports its parse failure');
+
+# The run summary (metagStats.txt) needs every sample of the map closed. The
+# final message lists the samples that are not, with the reason (a 355-sample
+# run left 2 open and wrote no table, saying so only in a warning on STDERR).
+{
+	my $cohort_root = File::Spec->catdir($root, 'cohort');
+	my %contexts;
+	for my $name (qw(A B C D)) {
+		my $sample_dir = File::Spec->catdir($cohort_root, $name);
+		$contexts{$name} = {
+			sentinel => sample_completion_path($sample_dir, $name),
+			request_signature => $signature,
+		};
+		next if $name eq 'B'; # visited, but never closed
+		write_sample_completion(
+			root => $sample_dir, sample => $name, request_signature => $signature,
+			present_assembly => $name eq 'D' ? 0 : 1, components => {},
+			outcome => $name eq 'D'
+				? {status => 'skipped_too_small',
+					input_size_mb => {primary => 0.5, supplementary => 0, total => 0.5}}
+				: {status => 'completed',
+					input_size_mb => {primary => 10, supplementary => 0, total => 10}},
+			metagstats => stats_record(),
+		);
+	}
+	# C was closed under another workflow request.
+	$contexts{C}{request_signature} = completion_request_signature({contract => 9});
+	my $cohort = collect_cohort_completion(
+		samples => [qw(A B C D E A)], contexts => \%contexts,
+	);
+	is_deeply([sort keys %{$cohort->{records}}], [qw(A D)],
+		'closed samples, terminal outcomes included, have records');
+	is($cohort->{records}{D}{outcome}{status}, 'skipped_too_small',
+		'a too-small sample counts as closed');
+	is_deeply([map { $_->[0] } @{$cohort->{open}}], [qw(B C E)],
+		'open samples are listed once each, in map order');
+	is($cohort->{open}[0][1], 'no completion record', 'a missing sentinel is named plainly');
+	like($cohort->{open}[1][1], qr/requested workflow differs/,
+		'a sentinel of another workflow request gives its reason');
+	like($cohort->{open}[2][1], qr/not visited in this run/,
+		'a sample the run did not visit (e.g. locked) is open');
+
+	my $report = cohort_stats_report(written => 0, total => 5, open => $cohort->{open});
+	like($report, qr/^metagStats\.txt NOT written: 3 of 5 samples are not closed:\n/,
+		'the final message says the table was not written and why');
+	like($report, qr/^  B: no completion record$/m, 'each open sample is named with its reason');
+	like($report, qr/-forceWriteStats 1/, 'the message names the way to force the table');
+	unlike($report, qr/earlier run/, 'no old table is mentioned when none exists');
+	like(cohort_stats_report(written => 0, kept => 1, total => 5, open => $cohort->{open}),
+		qr/the existing file is from an earlier run/, 'a kept old table is pointed out');
+	my @many = map { ["S$_", 'no completion record'] } 1 .. 25;
+	my $long = cohort_stats_report(written => 0, total => 30, open => \@many);
+	is(scalar(() = $long =~ /^  S\d+:/mg), 10, 'at most 10 open samples are named');
+	like($long, qr/^  \.\.\. and 15 more$/m, 'the rest are counted');
+	is(cohort_stats_report(written => 1, path => '/run/metagStats.txt', total => 2, open => []),
+		"metagStats.txt written for 2 of 2 samples: /run/metagStats.txt\n",
+		'a written table is reported with its path');
+	like(cohort_stats_report(written => 1, path => '/run/metagStats.txt', total => 5,
+			open => $cohort->{open}),
+		qr/^metagStats\.txt written for only 2 of 5 samples \(-forceWriteStats 1\)/,
+		'a forced partial table says how many samples it lacks');
+}
 
 local $/;
 

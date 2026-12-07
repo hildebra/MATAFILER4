@@ -15,6 +15,7 @@ our @EXPORT_OK = qw(
 	completion_record_needs_refresh
 	read_sample_completion write_sample_completion
 	invalidate_sample_completion
+	collect_cohort_completion cohort_stats_report
 );
 
 my $SENTINEL_PREFIX = 'MF4.sentinel.';
@@ -514,6 +515,56 @@ sub invalidate_sample_completion {
 		$removed++;
 	}
 	return $removed;
+}
+
+# Reads the completion record of each sample (names in map order) for the run
+# summary. contexts: name => {sentinel, request_signature}, registered when the
+# loop visited the sample. Returns {records => {name => record}, open =>
+# [[name, reason], ...]}; open samples keep the map order.
+sub collect_cohort_completion {
+	my (%args) = @_;
+	my $contexts = $args{contexts} || {};
+	my (%records, @open, %seen);
+	for my $name (grep { !$seen{$_}++ } @{$args{samples} || []}) {
+		my $context = $contexts->{$name};
+		if (!$context) {
+			push @open, [$name, 'not visited in this run (locked, ignored or outside -from/-to)'];
+			next;
+		}
+		my ($record, $error) = read_sample_completion(
+			path => $context->{sentinel},
+			sample => $name,
+			request_signature => $context->{request_signature},
+		);
+		if ($record) {
+			$records{$name} = $record;
+		} else {
+			push @open, [$name, $error eq 'missing' ? 'no completion record' : $error];
+		}
+	}
+	return {records => \%records, open => \@open};
+}
+
+# The lines the final message gives about metagStats.txt: written, or why not
+# and which samples are still open (at most `limit` of them by name).
+sub cohort_stats_report {
+	my (%args) = @_;
+	my $open = $args{open} || [];
+	my $total = $args{total} || 0;
+	my $closed = $total - @{$open};
+	return "metagStats.txt written for $closed of $total samples: $args{path}\n"
+		if $args{written} && !@{$open};
+	my $limit = $args{limit} || 10;
+	my $text = $args{written}
+		? "metagStats.txt written for only $closed of $total samples (-forceWriteStats 1): $args{path}\n"
+		: "metagStats.txt NOT written: ".scalar(@{$open})." of $total samples are not closed"
+			.($args{kept} ? " (the existing file is from an earlier run)" : '').":\n";
+	my $shown = @{$open} > $limit ? $limit : scalar(@{$open});
+	$text .= "  $_->[0]: $_->[1]\n" for @{$open}[0 .. $shown - 1];
+	$text .= "  ... and ".(@{$open} - $shown)." more\n" if @{$open} > $shown;
+	$text .= "Rerun MATAFILER until these samples are closed, or use -forceWriteStats 1 "
+		."to write the table for the closed samples only.\n" unless $args{written};
+	return $text;
 }
 
 1;

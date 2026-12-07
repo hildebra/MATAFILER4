@@ -620,4 +620,4 @@ For assembly-independent analysis:
 
 1. Requested read-based profilers completed.
 2. Corresponding abundance matrices exist in `pseudoGC/` or the relevant run-level output folder.
-3. `metagStats.txt` and `metagStatsReport.html` are present if post-processing completed.
+3. `metagStats.txt` and `metagStatsReport.html` are present if post-processing completed and every sample of the map is closed. If a sample is still open, the final message of the run says `metagStats.txt NOT written` and names the open samples; `-forceWriteStats 1` writes the table for the closed samples.
