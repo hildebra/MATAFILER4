@@ -86,7 +86,7 @@ use Mods::WorkflowControl qw(
 	hybrid_local_scratch_gb
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
-	commands_are_lightweight_filesystem input_terminal_status input_size_changed cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
+	commands_are_lightweight_filesystem input_terminal_status input_size_changed terminal_member_reopen_reason cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
 );
 
 
@@ -303,7 +303,9 @@ sub createConsSNPandSVs;
 #       instead of trusting the size/mtime stamp, which only hybrid runs checked.
 #4.3.6: 07.12.26: the final message says whether metagStats.txt was written; if not, it names the samples
 #       that are not closed and why. -forceWriteStats 1 writes the table for the closed samples.
-my $MATFILER_ver = "4.3.6";
+#4.3.7: 07.12.26: an empty last member of an assembly group submits the group's binning; the other
+#       members waited for that binning forever, without any job.
+my $MATFILER_ver = "4.3.7";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -902,16 +904,29 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		$completionError = 'the cleaned-empty marker is absent';
 	}
 	# A terminal empty member cannot suppress the map-defined release of an
-	# incomplete shared assembly. Reopen it only to submit that group work; it
-	# will immediately receive the same terminal sentinel once submission is safe.
-	my $sharedAssemblyMissing = $AssemblyGo && $AsGrps{$cAssGrp}{CntAimAss} > 1
-		&& $MFopt{DoAssembly}
-		&& !(-s "$finalCommAssDir/scaffolds.fasta.filt"
-			&& -e "$finalCommAssDir/$checkpointNames{assemblyDone}");
-	if ($closedSample && $closedSample->{outcome}{status} =~ /^skipped_/
-			&& $sharedAssemblyMissing) {
-		$closedSample = undef;
-		$completionError = 'shared assembly group has not been released';
+	# incomplete shared assembly, nor of the group's binning, which only the last
+	# member submits. Reopen it only to submit that group work; it will receive
+	# the same terminal sentinel once that work is submitted.
+	if ($closedSample && $closedSample->{outcome}{status} =~ /^skipped_/) {
+		my $sharedAssemblyPresent = (-s "$finalCommAssDir/scaffolds.fasta.filt"
+			&& -e "$finalCommAssDir/$checkpointNames{assemblyDone}") ? 1 : 0;
+		# only an empty member reaches the branch that submits the binning
+		my $emptyMember = $closedSample->{outcome}{status}
+			=~ /^skipped_(?:too_small|empty_input|cleaned_empty)$/ ? 1 : 0;
+		my $sharedBinningComplete = binningOutputsComplete(
+			$BinningOut, $MFopt{useCheckM1}, $MFopt{useCheckM2}) ? 1 : 0;
+		my $groupWorkPending = terminal_member_reopen_reason(
+			last_member => $AssemblyGo,
+			group_size => $AsGrps{$cAssGrp}{CntAimAss},
+			assembly_requested => $MFopt{DoAssembly},
+			assembly_present => $sharedAssemblyPresent,
+			binning_requested => ($MFopt{DoMetaBat2} && $emptyMember) ? 1 : 0,
+			binning_complete => $sharedBinningComplete,
+		);
+		if ($groupWorkPending ne '') {
+			$closedSample = undef;
+			$completionError = $groupWorkPending;
+		}
 	}
 	if ($closedSample && completion_record_needs_refresh($closedSample)) {
 		$expectedCompletionComponents = sampleCompletionComponents(
@@ -1766,6 +1781,29 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		&& $AsGrps{$cAssGrp}{CntAimAss} > 1 && $MFopt{DoAssembly}
 		&& !$boolAssemblyOK && !$efinAssLoc;
 	if ($terminalEmptySample) {
+		# The last member of an assembly group submits the group's binning (further
+		# below for a member with reads), and every member needs that binning to
+		# close. An empty last member must submit it too; otherwise the other
+		# members wait for it forever without any job.
+		if ($calcBinning && $efinAssLoc && ($AsGrps{$cAssGrp}{CntAimAss} || 0) > 1) {
+			if (deferLoopProducerWave(
+					'assembly-group mapping and contig statistics',
+					[$AsGrps{$cAssGrp}{MapDeps}, $AsGrps{$cAssGrp}{BinDeps}],
+					$smplLockF, $cAssGrp, \@sampleDeps,
+			)) { next; }
+			my $binnerTmp = $MFopt{useBinnerScratch} ? $smplTmpDir : $nodeSpTmpD;
+			print "Submitting the binning of assembly group $cAssGrp from its empty last member $curSmpl\n";
+			my $groupBinningJob = submitGenomeBinner($binnerTmp, $finAssLoc, $BinningOut,
+				$cAssGrp, $smplIDs[-1]);
+			add2SampleDeps(\@sampleDeps, [$groupBinningJob]);
+			# The member closes on a later pass, after the binning job ended.
+			$finalizeEmptySample->(
+				cleaned_empty => $cleanedEmpty,
+				input_dependency => normalise_job_dependencies(
+					grep { defined($_) && $_ ne 'EMPTY_DO_NEXT' } $jdep, $groupBinningJob),
+			);
+			next;
+		}
 		if ($releaseSharedAssembly) {
 			# The terminal member was counted while traversing the map, but it must
 			# not appear in the published list of inputs used for this assembly.

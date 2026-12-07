@@ -379,7 +379,7 @@ Important details:
 - Explicit assembly-group IDs should not be purely numeric when warnings are enabled.
 - When combining several map files through `readMapS()`, explicit assembly-group IDs must be unique across the maps.
 - Keep samples from the same assembly group adjacent where possible. The parser can track distributed groups, but adjacent rows make job submission and troubleshooting easier.
-- Empty members (input below `-skipSmallSmplsMB`, or no reads left after cleaning) are skipped and add no reads. When the group's last member is empty, it starts the co-assembly once the other members' reads are cleaned (with `-loopTillComplete`, on a later pass); if every member is empty, the group gets no assembly.
+- Empty members (input below `-skipSmallSmplsMB`, or no reads left after cleaning) are skipped and add no reads. When the group's last member is empty, it starts the co-assembly once the other members' reads are cleaned (with `-loopTillComplete`, on a later pass), and later the group's binning (`-Binner`) once the other members are mapped; it closes after the binning job. If every member is empty, the group gets no assembly.
 
 ### `MapGrps`
 

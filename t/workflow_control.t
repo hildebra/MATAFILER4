@@ -17,6 +17,7 @@ use Mods::WorkflowControl qw(
 	sample_base_output_dir sample_is_ignored workflow_members_match
 	normalise_job_dependencies append_job_dependencies deferred_command_dependencies augment_deferred_submission
 	commands_are_lightweight_filesystem input_terminal_status cleaned_primary_libraries_empty sample_empty_marker_reason reconcile_sample_empty_marker cleanup_stage_barrier
+	terminal_member_reopen_reason
 );
 
 is(assembly_cores_for_input(input_mb => 0, configured_cores => 0), 8,
@@ -465,5 +466,28 @@ is(scalar(() = $spades_inputs =~ /--pe1-1/g), 2,
 is(scalar(() = $spades_inputs =~ /--pe1-2/g), 2,
 	'metaSPAdes coassembly keeps all right-read files in one paired library');
 unlike($spades_inputs, qr/--pe2-/, 'coassembly does not create an unsupported second metaSPAdes library');
+
+# A closed empty last member of an assembly group is reopened while the group
+# work it submits is pending. In a 355-sample run, three groups whose last map
+# member was empty never got their binning, and 17 members stayed open.
+{
+	my %last = (last_member => 1, group_size => 10, assembly_requested => 2,
+		assembly_present => 1, binning_requested => 5, binning_complete => 0);
+	is(terminal_member_reopen_reason(%last), 'assembly-group binning has not been completed',
+		'missing group binning reopens the empty last member');
+	is(terminal_member_reopen_reason(%last, binning_complete => 1), '',
+		'finished group binning leaves it closed');
+	is(terminal_member_reopen_reason(%last, binning_requested => 0), '',
+		'no binning requested leaves it closed');
+	is(terminal_member_reopen_reason(%last, assembly_present => 0),
+		'shared assembly group has not been released',
+		'a missing shared assembly is named first');
+	is(terminal_member_reopen_reason(%last, last_member => 0), '',
+		'other members do not submit group work');
+	is(terminal_member_reopen_reason(%last, group_size => 1), '',
+		'a single-sample group has no shared work');
+	is(terminal_member_reopen_reason(%last, assembly_requested => 0), '',
+		'no assembly requested, no group work');
+}
 
 done_testing;

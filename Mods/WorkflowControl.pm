@@ -29,6 +29,7 @@ our @EXPORT_OK = qw(
 	commands_are_lightweight_filesystem
 	input_terminal_status
 	input_size_changed
+	terminal_member_reopen_reason
 	cleaned_primary_libraries_empty
 	sample_empty_marker_reason
 	reconcile_sample_empty_marker
@@ -159,6 +160,20 @@ sub input_size_changed {
 	my $difference_bytes = abs((0 + ($current_mb || 0)) - (0 + ($stored_mb || 0)))
 		* 1024 * 1024;
 	return $difference_bytes >= 0.5 ? 1 : 0;
+}
+
+# Why a closed empty (or otherwise skipped) last member of an assembly group
+# must be reopened: the last member submits the group's shared work, i.e. the
+# assembly and then the binning, which the other members need to close.
+# Returns '' when nothing is pending.
+sub terminal_member_reopen_reason {
+	my (%args) = @_;
+	return '' unless $args{last_member} && ($args{group_size} || 0) > 1
+		&& $args{assembly_requested};
+	return 'shared assembly group has not been released' unless $args{assembly_present};
+	return 'assembly-group binning has not been completed'
+		if $args{binning_requested} && !$args{binning_complete};
+	return '';
 }
 
 sub _fastq_file_has_records {
