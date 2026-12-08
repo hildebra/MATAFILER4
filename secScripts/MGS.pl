@@ -58,12 +58,16 @@ use Cwd qw(abs_path);
 #     catalogue annotations are final
 #.57: GTDB-Tk gets one skani sketch folder per data path (sketches from another
 #     GTDBtk_DB path crashed classify_wf); GTDBTK_DATA_PATH also in an active MF4gtdbtk
+#.58: the between-MGS tree job (between_phylo/btw<set>tree.sh) draws the tree PDF itself once
+#     the MGS abundance table is ready; btw<set>treeViz.sh beside it replaces
+#     LOGandSUB/interMGSphyloViz.sh for a tree that finished first
 
-my $MGSpipelineVersion = 0.57;
+my $MGSpipelineVersion = 0.58;
 # Earlier releases whose checkpoints this release reuses unchanged: each changed only
 # controller steps downstream of the checkpointed stages (0.55: strain launcher;
-# 0.56: added the function table stage), or let a failing stage run (0.57: GTDB sketches).
-my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56);
+# 0.56: added the function table stage; 0.58: tree drawing), or let a failing stage run
+# (0.57: GTDB sketches).
+my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56 0.57);
 my $clusterID = 95;
 my %checkpointParameters;
 my %stageCheckpointContract = (
@@ -677,9 +681,10 @@ _touch_checkpoint($st1ston, 'stage-1', $finalClusters2, $finalClustersFilt)
 	if $ph1flag;
 
 # Start the between-MGS tree as soon as the newly published MGS core set exists.
-# Tree inference depends only on the selected marker proteins and MGS membership.  Its
-# abundance-annotated visualization is submitted later, after MGS abundance is
-# available, so taxonomy and abundance can run concurrently with the tree.
+# Tree inference depends only on the selected marker proteins and MGS membership, so
+# taxonomy and abundance run concurrently with the tree. The tree job (btw<set>tree.sh)
+# draws the PDF itself if the MGS abundance table, which labels it, is ready by then;
+# _submit_between_tree_drawing covers a tree that finished first.
 my $treeMem = "120";
 if ($numSamples > 2000){ #scale with the number of assembly groups
 	$treeMem = "200";
@@ -690,7 +695,7 @@ my $wait4tree = 2;
 my $outDphylo = "$outD/between_phylo/";
 my $iniTree = "$outDphylo/phylo/IQtree_allsites.treefile";
 my $treePdf = "$outDphylo/phylo/IQtree_allsites.pdf";
-my $ph1Cmd = "$baseTreeCmd -outD $outDphylo -wait2finish $wait4tree -visualize 0 ";
+my $ph1Cmd = "$baseTreeCmd -outD $outDphylo -wait2finish $wait4tree -visualize 2 -vizReady $ABmgsSton2 ";
 my $treedep = "";
 my $betweenTreeSkipped = 0;
 
@@ -896,6 +901,13 @@ if ($doSubmit) {
 
 my @marker_jobs;
 unless (_checkpoint_valid_for_resume($ABmgsSton2) && -s "$outD/Annotation/Abundance/MGS.matL0.txt" && -s "$outD/Annotation/Abundance/MGS.matL7.txt"){
+	# A running tree job draws its PDF as soon as this table's checkpoint exists: drop
+	# the stale checkpoint, and the PDF drawn from the old table.
+	if ($doSubmit) {
+		for my $stale ($ABmgsSton2, $treePdf) {
+			retry_unlink($stale, label => 'remove output of the old MGS abundance table') if -e $stale;
+		}
+	}
 	my $MMLscr = getProgPaths("MAGMGSLCA_scr");
 	my $cmdSI2 = "$MMLscr -GCd $GCd -cores $numCore -MGset $useGTDBmg -Binner $BinnerShrt -binD $outD\n";
 	$cmdSI2 .= "test -s $outD/Annotation/Abundance/MGS.matL0.txt\n";
@@ -923,27 +935,8 @@ if ($doSubmit) {
 		&& -s "$outD/Annotation/Abundance/MGS.matL7.txt";
 }
 
-my $visualizationMissing = !-s $treePdf;
-if (!$betweenTreeSkipped && $visualizationMissing) {
-	my $treeAbundance = "$outD/Annotation/Abundance/MGS.matL7.txt";
-	if (!$doSubmit) {
-		print "Dry run: between-MGS visualization was not submitted.\n";
-	} else {
-		die "Cannot visualize between-MGS tree without abundance matrix: $treeAbundance\n"
-			unless -s $treeAbundance;
-		printL "Between-MGS visualization is absent; submitting a replacement job.\n";
-		my $vizTree = getProgPaths("vizBtwPhylo_R");
-		my $vizCmd = "$vizTree $treeAbundance $iniTree $treePdf\n";
-		$vizCmd .= "test -s $treePdf\n";
-		my ($vizDep, $vizSubmitCmd) = qsubSystem(
-			$logDir."/interMGSphyloViz.sh",
-			$vizCmd, 1, "20G",
-			"MGSphyloViz", $treedep, "", 1, [], \%QSBopt,
-		);
-		printL "Between-MGS visualization submitted as job $vizDep"
-			. ($treedep ne "" ? " after tree job $treedep" : "") . "\n";
-	}
-}
+_submit_between_tree_drawing($iniTree, $treePdf, "$outD/Annotation/Abundance/MGS.matL7.txt",
+	$treedep, "${outDphylo}btw${treeMGset}treeViz.sh") unless $betweenTreeSkipped;
 
 
 
@@ -1338,7 +1331,7 @@ sub _checkpoint_valid_for_compatible_release {
 
 	# Releases in %compatibleCheckpointReleases changed only downstream
 	# controller steps (0.55: strain launcher, commit 458fc6a; 0.56: function
-	# tables) or let a failing stage run (0.57: GTDB-Tk skani sketches).
+	# tables; 0.58: tree drawing) or let a failing stage run (0.57: GTDB-Tk skani sketches).
 	# Preserve their JSON checkpoints when every biological parameter
 	# and recorded output still matches. No older, future, or empty legacy
 	# checkpoint is accepted.
@@ -1401,6 +1394,34 @@ sub _checkpoint_command {
 	}
 	push @args, map { ('--output', $_) } @outputs;
 	return join(' ', map { _shell_quote($_) } @args) . "\n";
+}
+
+# Draws the between-MGS tree PDF when the tree job could not: the tree was made by an
+# earlier run, or finished before the MGS abundance table was ready. A tree job still
+# running draws it itself, since the table is ready by the time this is called.
+sub _submit_between_tree_drawing {
+	my ($tree, $pdf, $table, $treeJob, $script) = @_;
+	return if -s $pdf;
+	if (!$doSubmit) {
+		print "Dry run: between-MGS tree drawing was not submitted.\n";
+		return;
+	}
+	if ($treeJob ne "" && !-s $tree) {
+		printL "The between-MGS tree job $treeJob draws $pdf when the tree is done\n";
+		return;
+	}
+	die "Cannot draw the between-MGS tree without the abundance matrix: $table\n" unless -s $table;
+	my $vizTree = getProgPaths("vizBtwPhylo_R");
+	# the tree job may still be drawing: this job waits for it and skips a drawn PDF
+	my $cmd = "if [ -s $pdf ]; then\n"
+		. "echo \"$pdf was drawn by the tree job\"\n"
+		. "else\n"
+		. "$vizTree $table $tree $pdf || { rm -f $pdf; exit 1; }\n"
+		. "test -s $pdf\n"
+		. "fi\n";
+	my ($job) = qsubSystem($script, $cmd, 1, "20G", "MGSphyloViz", $treeJob, "", 1, [], \%QSBopt);
+	printL "Between-MGS tree drawing submitted as job $job"
+		. ($treeJob ne "" ? " after tree job $treeJob" : "") . ": $script\n";
 }
 
 # Waits until $stone exists. Returns 0 when -wait4stoneTimeout passes first.

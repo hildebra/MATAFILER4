@@ -11,6 +11,8 @@
 # v0.7 (2026-08-04): retain rare lineage-specific loci and relax broad species filters.
 # v0.8 (2026-11-19): fixed LG+F+G partition models by default; IQ-TREE MFP+MERGE
 #                    partition testing is opt-in via -AutoModel 1 (too slow by default).
+# v0.9 (2026-12-08): -visualize 2: the tree job draws the PDF itself once the MGS abundance
+#                    table is ready (-vizReady marker); a failed drawing does not fail the job.
 #perl /hpc-home/hildebra/dev/Perl/MATAF3//secScripts/MGS/phylo_MGS_between.pl -GCd /ei/projects/3/3c24aae4-5ce2-4156-a31a-82d4602c2176/data/GC_PDD1/ -MGS /ei/projects/3/3c24aae4-5ce2-4156-a31a-82d4602c2176/data/GC_PDD1//Binning//MB2.clusters.ext.can.Rhcl.filt -c 10 -outD /ei/projects/3/3c24aae4-5ce2-4156-a31a-82d4602c2176/data/GC_PDD1//Binning//customRefs/ -refGenos '/hpc-home/hildebra/geneCats/Chicken2/Cultured_genomes/99_ani_dRep/*.fasta'
 
 use warnings;
@@ -42,7 +44,8 @@ my $fastphylo = 0;
 my $MSAprog = 4; #4:MUSCLE5, 2:mafft
 my $xtraMessageInSH = "";
 my $mem = 120; #memory request in GB
-my $visualize = 1;
+my $visualize = 1; #0: no PDF; 1: draw after the tree; 2: draw only if the abundance table is ready
+my $vizReady = ""; #with -visualize 2: the table counts as ready only when this file exists too
 my $markerSet = "FMG"; #40 FMGs; GTDB (120 markers) is much slower
 my $autoModel = 0; #0: fixed LG+F+G per partition; 1: IQ-TREE MFP+MERGE (very slow)
 #$btout = $ARGV[3] if (@ARGV > 3);
@@ -62,6 +65,7 @@ GetOptions(
 	"xtraMsg=s" => \$xtraMessageInSH,
 	"mem=i" => \$mem,
 	"visualize=i" => \$visualize,
+	"vizReady=s" => \$vizReady,
 	"MGset=s" => \$markerSet,
 	"AutoModel=i" => \$autoModel,
 ) or die "Invalid phylo_MGS_between.pl options\n";
@@ -72,7 +76,7 @@ die "Gene-catalog directory not found: $GCd\n" unless -d $GCd;
 die "MGS file missing or empty: $MGSfile\n" unless -s $MGSfile;
 die "Core and memory requests must be positive\n" unless $numCores > 0 && $mem > 0;
 die "Unsupported MSA program: $MSAprog\n" unless $MSAprog == 2 || $MSAprog == 4;
-die "-visualize must be 0 or 1\n" unless $visualize == 0 || $visualize == 1;
+die "-visualize must be 0, 1 or 2\n" unless $visualize =~ /^[012]$/;
 die "-AutoModel must be 0 or 1\n" unless $autoModel == 0 || $autoModel == 1;
 die "-MGset option has to be \"GTDB\" or \"FMG\"\n"
 	unless $markerSet eq "GTDB" || $markerSet eq "FMG";
@@ -349,14 +353,14 @@ $cmd .= "\n\n\n$xtraMessageInSH\n" if ($xtraMessageInSH ne "");
 $cmd .= "test -s $treeFile\n";
 
 if ($visualize) {
-	# Standalone use retains the historical combined tree-and-visualization job.
-	# MGS.pl disables this and submits visualization only after abundance exists.
-	$cmd .= "\n#visualize the newly created phylogeny\n";
+	# The PDF is labelled with the MGS taxonomy from the abundance table. MGS.pl starts
+	# the tree before that table exists, so it uses -visualize 2 and draws a tree that
+	# finished first with btw<set>treeViz.sh, written next to this job's script.
+	$cmd .= "\n#draw the tree as PDF, labelled with the MGS taxonomy\n";
 	my $abundMatrix = $MGSfile;  $abundMatrix =~ s/\/[^\/]+$/\//; $abundMatrix .= "Annotation/Abundance/MGS.matL7.txt";
 	my $treePdf = "$btout/phylo/IQtree_allsites.pdf";
-	my $vizTree = getProgPaths("vizBtwPhylo_R");
-	$cmd .= "$vizTree $abundMatrix $treeFile $treePdf \n";
-	$cmd .= "test -s $treePdf\n";
+	$cmd .= _tree_drawing_cmd(getProgPaths("vizBtwPhylo_R"), $abundMatrix, $treeFile, $treePdf,
+		$visualize == 2, $vizReady);
 }
 
 #handle submission
@@ -375,4 +379,21 @@ if ($wait4job==2){
 	die "Cannot export non-numeric between-tree dependency '$externalDep'\n"
 		unless $externalDep =~ /^\d+$/;
 	print "WAITID=$externalDep\n";
+}
+
+
+# Shell lines that draw $tree as $pdf. Without $onlyIfReady the job fails when no PDF
+# results. With it, the drawing runs only if $table (and $readyMarker) exist, and a failed
+# drawing leaves no PDF but does not fail the job: MGS.pl's strain jobs wait for the tree job.
+sub _tree_drawing_cmd {
+	my ($vizTree, $table, $tree, $pdf, $onlyIfReady, $readyMarker) = @_;
+	my $draw = "$vizTree $table $tree $pdf";
+	return "$draw\ntest -s $pdf\n" unless $onlyIfReady;
+	my $ready = "[ -s $table ]";
+	$ready .= " && [ -e $readyMarker ]" if $readyMarker ne "";
+	return "if $ready; then\n"
+		. "(\n$draw\n) || { rm -f $pdf; echo \"WARNING: drawing $pdf failed; the next MGS.pl run draws it again\" >&2; }\n"
+		. "else\n"
+		. "echo \"$table is not ready yet; MGS.pl draws $pdf after the MGS abundance job\"\n"
+		. "fi\n";
 }

@@ -442,7 +442,7 @@ MGS.pl -outD <output_directory>
 | `GTDBTK.tax` | GTDB-Tk taxonomic assignment; generally the preferred modern taxonomy output when available. |
 | `kraken2.LCA` | Kraken2 lowest-common-ancestor taxonomic assignment. |
 | `between_phylo/phylo/IQtree_allsites.treefile` | De novo phylogeny of MGS. |
-| `between_phylo/phylo/IQtree_allsites.pdf` | Abundance-annotated rendering, generated after the MGS abundance matrix is available. |
+| `between_phylo/phylo/IQtree_allsites.pdf` | The tree drawn with the MGS taxonomy from `Annotation/Abundance/MGS.matL7.txt` (`MGSTree_visual.R`). The tree job `between_phylo/btwFMGtree.sh` (`btwGTDBtree.sh` with `-treeMGset GTDB`) draws it after the tree if that table is ready by then; otherwise `MGS.pl` submits `between_phylo/btwFMGtreeViz.sh`. To redraw, delete the PDF and rerun `MGS.pl`. |
 | `RhclClust/*.faa` | Proteins found in each MGS, stored separately per MGS. |
 | `MAG.MB2.assStat.summary` | Summary of MetaBAT2 bins found in each sample. |
 | `Bin_SB/MAGvsGC.txt.gz` | Links MAGs, MGS, marker genes and other gene-catalog genes. |
