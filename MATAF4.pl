@@ -132,6 +132,7 @@ sub flushProtalBatches; sub mergeProtalProfiles; sub submitProtalStrains;
 sub protalVersionPreflight; sub pathIsStrictChild;
 sub metphlanMapping; sub mergeMP2Table;
 sub mOTU2Mapping; sub mergeMotu2Table; sub prepMOTU2;
+sub prepSylph; sub sylphSamplePaths; sub sylphProfiling; sub mergeSylphTables;
 sub genoSize; sub check_map_done; sub check_depth_done;
 sub postprocess;
 sub reportSlurmJobFailures;
@@ -450,6 +451,8 @@ die "-protalBatchSize requires a non-negative integer (0: no limit)\n"
 	if ($MFopt{protalBatchSize} < 0);
 die "-protalIgnoreErrors must be 0 or 1\n"
 	unless ($MFopt{protalIgnoreErrors} == 0 || $MFopt{protalIgnoreErrors} == 1);
+die "-profileSylph must be 0 or 1\n"
+	unless ($MFopt{DoSylph} == 0 || $MFopt{DoSylph} == 1);
 die "-minBinnerAssemblyMB requires a non-negative number\n"
 	if ($MFopt{minBinnerAssemblyMB} < 0);
 if ($MFopt{DoCalcD2s}) {
@@ -566,6 +569,7 @@ my $hostileBt2Job; #run-wide job building hostile's bowtie2 index, see hostileBt
 my $krakDeps = prepKraken();
 prepMetaphlan();
 prepTaxaTarget();
+prepSylph();
 
 
 if ($runOptions{to} > @samples){
@@ -993,6 +997,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		};
 		#RiboFind is not counted here: riboSummary checks every sample of the map itself
 		$progStats{mOTU2ComplCnts}++ if $closedComplete->('motus');
+		$progStats{sylphComplCnts}++ if $closedComplete->('sylph');
 		$progStats{metaPhl2ComplCnts}++ if $closedComplete->('metaphlan');
 		$progStats{taxTarComplCnts}++ if $closedComplete->('taxa_target');
 		$progStats{protalComplCnts}++ if $closedComplete->('protal');
@@ -1447,12 +1452,12 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 
 	prepareDiamondRerun($curOutDir);
 	my ($calcKraken,$calcDiamond,$calcDiaParse,$calcRibofind,$calcRiboAssign,$calcGenoSize,
-			$calcMetaPhlan, $calcMOTU2,$calcTaxaTar,$calcProtal) = checkRawProgsFin(
+			$calcMetaPhlan, $calcMOTU2,$calcTaxaTar,$calcProtal,$calcSylph) = checkRawProgsFin(
 				$curOutDir, $SmplName, $riboRedo->{profile}, $riboRedo->{assignment}, $completionSignature,
 			);
 	publishKrakenResults($curOutDir,$SmplName) if ($MFopt{DoKraken} && !$calcKraken);
 	#not complete yet? Then delete..
-	if ($MFconfig{redoFails} && ($calcRibofind||$calcDiamond || $calcDiaParse ||$calcMOTU2
+	if ($MFconfig{redoFails} && ($calcRibofind||$calcDiamond || $calcDiaParse ||$calcMOTU2 || $calcSylph
 			|| $calcMetaPhlan || $calcTaxaTar || ($MFopt{DoProtal} && $calcProtal && !$MFopt{protalIgnoreErrors}))){
 		print "Removing failed results for $curSmpl; this sample will be rebuilt on the next pipeline pass.\n";
 		my @failedSampleTargets = ($curOutDir, $smplTmpDir, $MFglobal{collectFinished});
@@ -1564,7 +1569,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	#The RiboFind LCA step reads the extracted reads in <sample>/ribos/: alone, it needs no staged reads either.
 	$stagedReadsAnalysisFlag=1 if ( $MFconfig{unpackZip} || $calcContamination || $MFopt{calcOrthoPlacement} || $scaffTarExternal ne "" || $assemblyFlag
 		|| $pseudAssFlag || $scaffoldFlag  || $nonPareilFlag || $calcGenoSize || $calcDiamond || $calcDiaParse
-		|| $MFopt{DoCalcD2s} || $calcKraken || $calcRibofind || $calcMOTU2 ||  $calcMetaPhlan || $calcTaxaTar );
+		|| $MFopt{DoCalcD2s} || $calcKraken || $calcRibofind || $calcMOTU2 || $calcSylph ||  $calcMetaPhlan || $calcTaxaTar );
 	my $riboAssignOnly = ($calcRiboAssign && !$calcRibofind) ? 1 : 0;
 	my $dowstreamAnalysisFlag = ($stagedReadsAnalysisFlag || $calcProtal || $riboAssignOnly) ? 1 : 0;
 	my $requireRawReadsFlag = 0;#only list modules that really need raw reads
@@ -2130,7 +2135,13 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		my $MP2jname = mOTU2Mapping($nodeSpTmpD."Motu2/",$dir_mOTU2,$SmplName,$MFopt{MapperCores},$primaryDep); #\@cfp1,\@cfp2
 		append_job_dependencies(\$AsGrps{$cAssGrp}{readDeps}, $MP2jname);
 	}
-	
+
+	#sylph - species abundances against a prebuilt genome database (GTDB)
+	if ($calcSylph){
+		my $sylphJname = sylphProfiling($nodeSpTmpD."sylph",$SmplName,$MFopt{MapperCores},$primaryDep);
+		append_job_dependencies(\$AsGrps{$cAssGrp}{readDeps}, $sylphJname);
+	}
+
 	my $SmplNameX = $SmplName;
 	if ($AsGrps{$cAssGrp}{CntAss} > 1){$SmplNameX .= "M".$AsGrps{$cAssGrp}{CntAss};}
 	#my @tmp = @{$arp1};die ("ASSflag: ".$assemblyFlag."\n@tmp\n");
@@ -2731,6 +2742,8 @@ sub sampleCompletionRequestSignature {
 		# 2: every library and kind of reads profiled; -profileProtal 2 keeps the SAM.
 		$configuration{protal_contract} = 2;
 	}
+	# Added only when requested: the completion records of runs without -profileSylph keep their signature.
+	$requested{DoSylph} = $MFopt{DoSylph} if ($MFopt{DoSylph});
 
 	return completion_request_signature({
 		completion_contract => 3,
@@ -2936,7 +2949,7 @@ sub sampleCompletionComponents {
 	my $readProcessingRequested = $MFopt{DoAssembly}
 		|| $MFopt{DoDiamond} || $MFopt{DoKraken} || $MFopt{DoRibofind}
 		|| $MFopt{DoMOTU2} || $MFopt{DoMetaPhlan} || $MFopt{DoTaxaTarget}
-		|| $MFopt{DoProtal}
+		|| $MFopt{DoProtal} || $MFopt{DoSylph}
 		|| $MFopt{DoNonPareil} || $MFopt{DoGenoSizeEst}
 		|| $MFopt{calcOrthoPlacement} || $MFopt{DoCalcD2s}
 		|| @bwt2outD || $MFconfig{uploadRawRds} ne '';
@@ -3105,6 +3118,15 @@ sub sampleCompletionComponents {
 				path => $baseOut."pseudoGC/Phylo/TaxaTarget/$sampleName.TaxTar.sto",
 			}],
 		),
+		# Listed only when requested, so that the completion records of runs without -profileSylph stay as they are.
+		($MFopt{DoSylph} ? (sylph => completion_component_evidence(
+			requested => $MFopt{DoSylph},
+			checks => [
+				{id => 'completion_stone', kind => 'exists', path => sylphSamplePaths($sampleName)->{stone}},
+				{id => 'profile', kind => 'nonempty', path => sylphSamplePaths($sampleName)->{profile}},
+				{id => 'taxonomic_profile', kind => 'nonempty', path => sylphSamplePaths($sampleName)->{taxprofile}},
+			],
+		)) : ()),
 	};
 }
 
@@ -3857,6 +3879,7 @@ sub postprocess{
 	mergeProtalProfiles();
 	mergeMP2Table($dir_MP2);
 	mergeMotu2Table($dir_mOTU2);
+	mergeSylphTables();
 	unploadRawFilePostprocess();
 	DiaPostProcess("",$baseOut);
 	d2metaDist(
@@ -4606,6 +4629,41 @@ sub mergeMotu2Table($){
 	my ($jobN, $tmpCmd) = qsubSystem($baseOut."/LOGandSUB/MOTU2merg.sh",$mrgCmd,1,"80G","MOTU2mrg","","",1,[],$QSBoptHR) ;
 }
 
+#Where the sylph results of one sample are: in a folder of the run, like the mOTUs and MetaPhlAn profiles
+sub sylphSamplePaths{
+	my ($smp) = @_;
+	my $dir = $baseOut."pseudoGC/Phylo/sylph/";
+	return {dir => $dir, profile => $dir."$smp.sylph.tsv", taxprofile => $dir."$smp.sylphmpa", stone => $dir."$smp.sylph.sto"};
+}
+
+#One table of all samples per abundance type (sylph-tax merge): clades of all ranks in rows, samples in columns.
+#Redone when more samples have a profile than at the last merge.
+sub mergeSylphTables{
+	return unless ($MFopt{DoSylph});
+	if ($progStats{sylphFailCnts}){print "$progStats{sylphFailCnts} / ". ($progStats{sylphComplCnts}+$progStats{sylphFailCnts}) ." samples with incomplete sylph profiles\n"; return;}
+	return unless ($progStats{sylphComplCnts});
+	print "\nAll samples ($progStats{sylphComplCnts}) have sylph profiles.\n";
+	my $inD = sylphSamplePaths("")->{dir};
+	my $outD = $inD;
+	$outD =~ s/[^\/]+\/?$//;
+	my %tables = (relative_abundance => "$outD/sylph.taxonomic_abundance.tsv", sequence_abundance => "$outD/sylph.sequence_abundance.tsv");
+	my $cntSto = "$outD/sylph.Smpl.cnts.stone";
+	my $oldCnt = 0;
+	if (-e $cntSto){$oldCnt = `cat $cntSto`; chomp $oldCnt;}
+	if ($oldCnt >= $progStats{sylphComplCnts} && !grep { !-s $_ } values %tables){return;}
+
+	print "Merging sylph profiles into abundance tables..\n";
+	my $sylTax = getProgPaths("sylphTax");
+	#relative file names keep the command line short for runs with thousands of samples
+	my $mrgCmd = "cd $inD\n";
+	foreach my $column (sort keys %tables){
+		$mrgCmd .= "$sylTax --no-config merge *.sylphmpa --column $column -o $tables{$column}.tmp\n";
+		$mrgCmd .= "mv -f $tables{$column}.tmp $tables{$column}\n";
+	}
+	$mrgCmd .= "echo $progStats{sylphComplCnts} > $cntSto\n";
+	my ($jobN, $tmpCmd) = qsubSystem($baseOut."/LOGandSUB/sylphMerge.sh",$mrgCmd,1,"20G","sylphMrg","","",1,[],$QSBoptHR) ;
+}
+
 
 
 #calculates the hmm based freq estimates and divergence from these -> used for dist matrix
@@ -4884,7 +4942,7 @@ sub reduceProgStats{
 	my @undo = (
 		[DoMetaPhlan => 'metaPhl2FailCnts'], [DoProtal => 'protalFailCnts'],
 		[DoMOTU2 => 'mOTU2FailCnts'], [DoTaxaTarget => 'taxTarFailCnts'],
-		[DoKraken => 'KrakTaxFailCnts'],
+		[DoKraken => 'KrakTaxFailCnts'], [DoSylph => 'sylphFailCnts'],
 	);
 	for my $pair (@undo) {
 		my ($opt, $key) = @{$pair};
@@ -4899,9 +4957,9 @@ sub checkRawProgsFin{
 	
 	my $calcRibofind = 0; my $calcRiboAssign = 0;my $calcGenoSize=0; 
 	my $calcMetaPhlan=0;	my $calcMOTU2=0;	my $calcTaxaTar = 0;
-	my $calcKraken =0; my $calcProtal=0;
-	
-	
+	my $calcKraken =0; my $calcProtal=0; my $calcSylph=0;
+
+
 	#Kraken .. totally outdated way of doing things..
 	
 	my $KrakenOD = $curOutDir."Tax/kraken/$MFopt{globalKraTaxkDB}/";
@@ -4956,8 +5014,14 @@ sub checkRawProgsFin{
 			$progStats{taxTarFailCnts}++;
 		} else { $progStats{taxTarComplCnts}++;}
 	}
+	if ($MFopt{DoSylph}){
+		if (!-e sylphSamplePaths($SmplName)->{stone}){
+			$calcSylph=1;
+			$progStats{sylphFailCnts}++;
+		} else { $progStats{sylphComplCnts}++;}
+	}
 	return ($calcKraken,$calcDiamond,$calcDiaParse,$calcRibofind,$calcRiboAssign,$calcGenoSize,
-			$calcMetaPhlan, $calcMOTU2,$calcTaxaTar,$calcProtal) ;
+			$calcMetaPhlan, $calcMOTU2,$calcTaxaTar,$calcProtal,$calcSylph) ;
 }
 
 #The SSU/LSU tables of a run: next to the first map sample's output, like the other cohort outputs.
@@ -7910,6 +7974,91 @@ sub mOTU2Mapping{
 	my ($jobN2,$tmpCmd) = qsubSystem($logDir."mOTU2_prof.sh",$cmd,$Ncore,"${motuMem}G",$jobN,$deps,"",1,[],$QSBoptHR);
 	$QSBoptHR->{tmpSpace} = $previousTmpSpace;
 	$jobN  = $jobN2;
+	return $jobN;
+}
+
+#-profileSylph: without its database every profiling job would fail, so the files are checked before any sample is processed
+sub prepSylph{
+	return unless ($MFopt{DoSylph});
+	my %need = (sylph_DB => "the genome database, a .syl2db or .syldb file",
+		sylph_taxDB => "the taxonomy of the genomes in sylph_DB, which sylph-tax reads");
+	foreach my $key (sort keys %need){
+		my $file = getProgPaths($key,0);
+		next if ($file ne "" && -s $file);
+		die "-profileSylph needs $key ($need{$key}) in the MATAFILER config; it is "
+			. ($file eq "" ? "not set" : "set to $file, which does not exist")
+			. ". helpers/install/installer.sh downloads the GTDB database and its taxonomy (docs/profiling_tutorial.md)\n";
+	}
+}
+
+#sylph (-profileSylph): species-level profile of a sample's cleaned reads against a prebuilt genome database
+#(sylph_DB, by default the GTDB species representatives). sylph-tax then adds the lineages of these genomes
+#(sylph_taxDB) and writes the taxonomic profile that mergeSylphTables joins over all samples.
+sub sylphProfiling{
+	my ($tmpD,$smp,$Ncore,$deps) = @_;
+	my $paths = sylphSamplePaths($smp);
+	if (!$MFopt{DoSylph} ||  -e $paths->{stone}){return;}
+	my $cleanSeqSetHR = sampleReadSet($curSmpl, "clean");
+	my $libraries = readLibrariesByScope($cleanSeqSetHR, 'primary', 1, $curSmpl);
+	my $sylBin = getProgPaths("sylph");
+	my $sylTax = getProgPaths("sylphTax");
+	my $sylDB = getProgPaths("sylph_DB",0); #both checked by prepSylph
+	my $taxDB = getProgPaths("sylph_taxDB",0);
+	#sylph takes one kind of reads per sample: the read pairs, else the single-end or long reads (no option needed
+	#for long reads). The singletons of a paired library are left out, as for Protal.
+	my $pairs = libraryPairs($libraries);
+	my @r1 = map { $_->{files}{r1} } @{$pairs};
+	my @r2 = map { $_->{files}{r2} } @{$pairs};
+	my @single = @r1 ? () : @{libraryFiles($libraries, 'single')};
+	die "sylph: no cleaned reads for sample $smp\n" if (!@r1 && !@single);
+	$tmpD =~ s/\/+$//;
+	system "mkdir -p $paths->{dir}\n" unless (-d $paths->{dir});
+	my $cmd = "rm -rf $tmpD/tax\nmkdir -p $tmpD/tax\n";
+	#sylph profiles every read file (or pair) as a sample of its own: several libraries of a sample are joined first
+	my $joined = sub {
+		my ($name, @files) = @_;
+		return $files[0] if (@files == 1);
+		my $out = "$tmpD/$name" . ($files[0] =~ m/\.gz$/ ? ".gz" : "");
+		$cmd .= "cat " . join(" ",@files) . " > $out\n";
+		return $out;
+	};
+	#sylph names a sample after its read file. Sketching the reads first (-S) puts the sample's name into the profile
+	my $sketch = "$tmpD/$smp.sylsp";
+	if (@r1){
+		$sketch = "$tmpD/$smp.paired.sylsp";
+		my $in1 = $joined->("reads.1.fq", @r1); my $in2 = $joined->("reads.2.fq", @r2);
+		$cmd .= "$sylBin sketch -1 $in1 -2 $in2 -S $smp -d $tmpD -t $Ncore\n";
+	} else {
+		my $in = $joined->("reads.fq", @single);
+		$cmd .= "$sylBin sketch -r $in -S $smp -d $tmpD -t $Ncore\n";
+	}
+	my $profile = "$tmpD/$smp.sylph.tsv"; my $taxProfile = "$tmpD/$smp.sylphmpa";
+	$cmd .= "[ -s $sketch ] || { echo 'sylph wrote no sketch of the reads of $smp' >&2; exit 4; }\n";
+	$cmd .= "$sylBin profile $sylDB $sketch -t $Ncore -o $profile\n";
+	$cmd .= "[ -s $profile ] || { echo 'sylph wrote no profile for $smp' >&2; exit 4; }\n";
+	#sylph-tax names its output after the profile's Sample_file column, reads sample names such as 007 as numbers, and
+	#writes no file for a sample without detected genomes. The taxonomic profile is therefore written under the sample's
+	#name with the sample ID line set here; a sample without detected genomes gets the column header alone, so that it
+	#stays in the merged tables (with zeros)
+	$cmd .= "$sylTax --no-config taxprof $profile -t $taxDB -o $tmpD/tax/\n";
+	$cmd .= "printf '#SampleID\\t%s\\tTaxonomies_used:%s\\n' '$smp' '$taxDB' > $taxProfile\n";
+	$cmd .= "if ls $tmpD/tax/*.sylphmpa > /dev/null 2>&1; then\n";
+	$cmd .= "\ttail -q -n +2 $tmpD/tax/*.sylphmpa >> $taxProfile\n";
+	$cmd .= "elif [ \$(wc -l < $profile) -le 1 ]; then\n";
+	$cmd .= "\tprintf 'clade_name\\trelative_abundance\\tsequence_abundance\\tANI (if strain-level)\\tCoverage (if strain-level)\\n' >> $taxProfile\n";
+	$cmd .= "else\n\techo 'sylph-tax wrote no taxonomic profile for $smp' >&2\n\texit 5\nfi\n";
+	$cmd .= "cp $profile $paths->{profile}\ncp $taxProfile $paths->{taxprofile}\n";
+	$cmd .= "rm -rf $tmpD\n";
+	$cmd .= "touch $paths->{stone}\n";
+
+	#a .syldb is held in memory whole; a two-stage .syl2db needs far less (about 5 GB for GTDB R232, 20 GB on disk)
+	my $dbGB = (-s $sylDB || 0) / 1024**3;
+	my $sylMem = int($dbGB * ($sylDB =~ m/\.syl2db$/ ? 0.4 : 1.2)) + 8; $sylMem = 16 if ($sylMem < 16);
+	my $previousTmpSpace = $QSBoptHR->{tmpSpace};
+	#joined libraries are written to the node
+	$QSBoptHR->{tmpSpace} = int(($map{$curSmpl}{inputFileSizeMB} * 1.5) / 1024) + 5 ."G" if (@r1 > 1 || @single > 1);
+	my ($jobN,$tmpCmd) = qsubSystem($logDir."sylph_prof.sh",$cmd,$Ncore,"${sylMem}G","syl$JNUM",$deps,"",1,[],$QSBoptHR);
+	$QSBoptHR->{tmpSpace} = $previousTmpSpace;
 	return $jobN;
 }
 
@@ -12057,7 +12206,8 @@ sub setDefaultMFconfig{
 	#progStats
 	#progStats: object to track progress of programs/submissions
 	$progStats{taxTarFailCnts}=0;  $progStats{taxTarComplCnts}=0; 
-	$progStats{mOTU2FailCnts}=0;  $progStats{mOTU2ComplCnts}=0; 
+	$progStats{mOTU2FailCnts}=0;  $progStats{mOTU2ComplCnts}=0;
+	$progStats{sylphFailCnts}=0;  $progStats{sylphComplCnts}=0;
 	$progStats{metaPhl2FailCnts}=0; $progStats{metaPhl2ComplCnts}=0;
 	$progStats{protalFailCnts}=0; $progStats{protalComplCnts}=0;
 	$progStats{KrakTaxFailCnts} =0;
@@ -12095,6 +12245,7 @@ sub setDefaultMFconfig{
 	$MFopt{protalIgnoreErrors}=1;
 	$MFopt{protalBatchSize}=0; #local samples per Protal batch map job; 0: all of a pass
 	$MFopt{DoMOTU2}=0;$MFopt{DoTaxaTarget}=0;
+	$MFopt{DoSylph}=0;
 	$MFopt{PABtaxChk} =0;
 	$MFconfig{skipSmallSmplsMB} = 1; #skips samples with less MB in input  files
 
@@ -12519,6 +12670,7 @@ sub getCmdLineOptions{
 		"protalIgnoreErrors=i" => \$MFopt{protalIgnoreErrors},
 		"protalBatchSize=i" => \$MFopt{protalBatchSize},
 		"profileMOTU2=i" => \$MFopt{DoMOTU2},
+		"profileSylph=i" => \$MFopt{DoSylph},
 		"profileKraken=i"=> \$MFopt{DoKraken},
 		"profileTaxaTarget=i" => \$MFopt{DoTaxaTarget},
 		"estGenoSize=i" => \$MFopt{DoGenoSizeEst}, #estimate average size of genomes in data

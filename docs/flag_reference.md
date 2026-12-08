@@ -294,6 +294,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-protalIgnoreErrors` | integer | `1` | stable | 1: leave out reads Protal cannot take (other kinds of reads, BAM input) with a warning, skip samples without usable reads; 0: stop instead |
 | `-protalBatchSize` | integer | `0` | stable | Local samples per Protal batch map job; 0: all local samples of a pass in one job. |
 | `-profileMOTU2` | integer | `0` | stable | Run mOTUs taxonomic profiling. |
+| `-profileSylph` | integer | `0` | stable | 1: sylph species profile of each sample's cleaned reads against `sylph_DB` (GTDB R232 by default), taxonomy by sylph-tax, merged abundance tables. |
 | `-profileKraken` | integer | `0` | stable | Run Kraken2 taxonomic profiling: read counts per lineage at confidence 0.01, 0.02, 0.04, 0.06, 0.1, 0.2 and 0.3 (one kraken2 run per library). |
 | `-profileTaxaTarget` | integer | `0` | deprecated/legacy | Deactivated: TaxaTarget is unmaintained and its database can no longer be downloaded; a nonzero value stops MATAF4 at startup. |
 | `-estGenoSize` | integer | `0` | stable | estimate average size of genomes in data |

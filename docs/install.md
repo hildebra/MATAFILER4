@@ -159,7 +159,7 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 
 | Environment | Main purpose |
 |---|---|
-| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, ENA/SRA download tools |
+| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, sylph, MetaBAT2, canopy, delly, ENA/SRA download tools |
 | `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, MSAprobs, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
 | `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
 | `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
@@ -178,7 +178,7 @@ used.
 After updating `MF4` from `helpers/install/MF4.yml`, the installer verifies
 `wget`, `pigz`, `prefetch`, `fasterq-dump`, `vdb-validate`, `bgzip` (from
 `htslib`, which compresses all pipeline output as BGZF; it is also checked in
-`MF4phylo`), `protal`, `motus` and `vsearch`. A missing
+`MF4phylo`), `protal`, `motus`, `vsearch`, `sylph` and `sylph-tax`. A missing
 command stops installation immediately, preventing archive-backed samples from
 failing later inside a workflow. In `MF4checkm2` it checks that the R packages
 `ggtree`, `phytools`, `cowplot` and `rmarkdown` load.
@@ -243,6 +243,7 @@ warning and continues; rerun it later to install or update GenomeFace.
 | CheckM2 | `checkm2DB` (`[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd`) | `checkm2 database --download --path <directory holding CheckM2_database/>` |
 | MetaPhlAn | `metPhl2_db` (`[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503`) | `metaphlan --install --db_dir <directory> --index <last path element>` |
 | mOTUs marker genes | `motus2_DB` (`[DBDir]/mOTUs/db_v4.1`, the directory holding `db_mOTU/`) | `motus downloadMGDB -db <motus2_DB>` |
+| sylph: GTDB R232 species representatives (20 GB) and the GTDB R232 taxonomy of these genomes (5 MB) | `sylph_DB` (`[DBDir]/sylph/gtdb-r232/gtdb-r232-c200-dbv2.syl2db`) and `sylph_taxDB` (`[DBDir]/sylph/gtdb-r232/gtdb_r232_metadata.tsv.gz`) | `wget -c` from the sylph authors' host and from Zenodo (the files of the sylph documentation's [pre-built databases](https://sylph-docs.github.io/pre-built-databases/)) |
 
    The installer never lets MetaPhlAn or mOTUs install a database into their environment,
    and `MATAF4.pl` always passes the configured database to them (`--db_dir`/`--index`,
@@ -257,6 +258,14 @@ The installer can download CheckM2 only to a `checkm2DB` inside a `CheckM2_datab
 directory, which is where `checkm2 database --download` puts it. GTDB-Tk data (`GTDBtk_DB`,
 about 110 GB) is installed with `get_gtdb.pl` (see [below](#gtdb-and-gtdb-tk-databases));
 the installer only checks it.
+
+The sylph files are downloaded by name: a prebuilt GTDB R232 database
+(`gtdb-r232-c<N>-dbv<N>.syl2db` or `.syldb`) and `gtdb_r232_metadata.tsv.gz`. Any other
+file in `sylph_DB` or `sylph_taxDB` (another release, your own genomes) is used when it
+exists and is otherwise left to you, with a warning. An interrupted download stays as
+`<file>.part` and is resumed by the next installer run. sylph profiles use the GTDB R232
+taxonomy, whereas GTDB-Tk 2.6 classifies MAGs with R226 (see the
+[profiling tutorial](profiling_tutorial.md#2-link-the-databases-in-config_db)).
 
 ### Database versions and a shared database directory
 
@@ -291,8 +300,8 @@ that needs another database version adds a folder next to it.
 
 - The installer and `get_gtdb.pl` make what they download readable for all users
   (`chmod -R a+rX`). The downloading user needs write access to the shared directory.
-- A database already present is used as it is (MetaPhlAn index, mOTUs, Hostile, CheckM2), also
-  when its version marker belongs to another user and cannot be updated.
+- A database already present is used as it is (MetaPhlAn index, mOTUs, Hostile, CheckM2, sylph),
+  also when its version marker belongs to another user and cannot be updated.
 - The installer checks that `motus2_DB`, `checkm2DB` and `GTDBtk_DB` fit the installed mOTUs,
   CheckM2 and GTDB-Tk, and never downloads a database into a folder named for another version;
   `get_gtdb.pl configure` checks the GTDB-Tk in `MF4gtdbtk`, and `MATAF4.pl -checkInstall`
@@ -308,7 +317,7 @@ Do not let the tools download databases themselves: `checkm2 database --download
 `--path` writes to `~/databases`, and GTDB-Tk's `download-db.sh` without `-d` to the GTDB-Tk
 environment, both usually in your home directory.
 
-Successful CheckM2, MetaPhlAn, and mOTUs downloads receive version marker files.
+Successful CheckM2, MetaPhlAn, mOTUs and sylph downloads receive version marker files.
 Missing or mismatched markers cause the installer to try the database setup again;
 `--refresh-databases` forces a fresh download. Database downloads are best-effort:
 network or permission failures produce warnings but do not abort installation of the
@@ -420,7 +429,7 @@ Then rerun the installer.
 
 The installer already uses flexible channel priority for micromamba environment creation. If conflicts persist, update micromamba and rerun the installer. If an environment was updated in place many times, `bash helpers/install/installer.sh --clean` rebuilds all of them from scratch. On managed HPC systems, it may be preferable to ask local support to inspect the failing environment YAML file in `helpers/install/`.
 
-### CheckM2, MetaPhlAn, or mOTUs database download fails
+### CheckM2, MetaPhlAn, mOTUs or sylph database download fails
 
 The database downloads are optional during software installation. A failure leaves
 the corresponding version marker absent and the installer continues, so rerunning it
@@ -449,6 +458,12 @@ metaphlan --install --db_dir /path/to/DBDir/MP4/ \
 
 micromamba activate MF4
 motus downloadMGDB -db /path/to/DBDir/mOTUs/db_v4.1/
+
+# sylph: -c resumes an interrupted download of the 20 GB database
+mkdir -p /path/to/DBDir/sylph/gtdb-r232
+wget -c -P /path/to/DBDir/sylph/gtdb-r232 \
+  https://faust.compbio.cs.cmu.edu/sylph-stuff/gtdb-r232-c200-dbv2.syl2db \
+  https://zenodo.org/records/19646381/files/gtdb_r232_metadata.tsv.gz
 ```
 
 See the [profiling tutorial](profiling_tutorial.md) for the matching `config_DB` entries.

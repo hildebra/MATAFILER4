@@ -86,7 +86,7 @@ For new analyses, `-requireInput 1` prevents missing or unmatched input reads fr
 3. [Configuration](docs/configuration.md) — `config.txt`, temporary directories and cluster settings.
 4. [Mapping files](docs/mapping_files.md) — required map structure and sample metadata fields.
 5. [Common workflows](docs/common_workflows.md) — assembly-dependent, assembly-independent, hybrid and reference mapping examples.
-6. [Profiling tutorial](docs/profiling_tutorial.md) — RiboFind, functional profiles, MetaPhlAn 4, mOTUs 4, Protal, and required database keys.
+6. [Profiling tutorial](docs/profiling_tutorial.md) — RiboFind, functional profiles, MetaPhlAn 4, mOTUs 4, sylph, Protal, and required database keys.
 7. [Strain-within guide](docs/strainwithin.md) — tree preparation, inclusion controls, optional placement, and statistics postprocessing.
 8. [Outputs](docs/outputs.md) — file-by-file description of final and intermediate results.
 9. [Flag reference](docs/flag_reference.md) — current options parsed from `MATAF4.pl`, `geneCat.pl`, `MGS.pl`, `strain_within.pl`, `strain_within_2.2.pl` and `buildTree5.pl`.

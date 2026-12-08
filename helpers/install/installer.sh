@@ -26,7 +26,7 @@ Options:
   --remove-legacy-envs  Remove obsolete environments of earlier installers: MG-TK's MGTK*,
                         MATAFILER3's MFF, and MF4binners, MF4motus and MF4_R (merged into MF4
                         and MF4checkm2 in MATAFILER4 4.2.0).
-  --refresh-databases   Redownload the CheckM2, MetaPhlAn, and mOTUs databases.
+  --refresh-databases   Redownload the CheckM2, MetaPhlAn, mOTUs and sylph databases.
   -h, --help            Show this help message.
 EOF
 }
@@ -378,15 +378,15 @@ Set DBDir to an existing directory for the databases (about 200 GB; it can be sh
 }
 
 # The databases go where the pipeline looks for them: the config keys hostileDB, checkm2DB, metPhl2_db,
-# motus2_DB and GTDBtk_DB, read from the MATAFILER config (by default under DBDir). Never inside an
-# environment. Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory), METAPHLAN_DB, MP4DB
-# and METAPHLAN_DB_INDEX (--db_dir and --index), MOTUSDB, GTDBTK_DB. A key that is not set leaves its
-# variables empty.
+# motus2_DB, GTDBtk_DB, sylph_DB and sylph_taxDB, read from the MATAFILER config (by default under DBDir).
+# Never inside an environment. Sets HOSTILE_DB, CM2_DIAMOND_DB and CM2DB (the --download directory),
+# METAPHLAN_DB, MP4DB and METAPHLAN_DB_INDEX (--db_dir and --index), MOTUSDB, GTDBTK_DB, SYLPH_DB and
+# SYLPH_TAXDB (two files). A key that is not set leaves its variables empty.
 read_database_locations() {
 	local config=$1 output
 	local -a values
 	command -v perl >/dev/null 2>&1 || die "perl could not be found in PATH."
-	output="$(perl "$INSTdir/configPath.pl" "$config" hostileDB checkm2DB metPhl2_db motus2_DB GTDBtk_DB)" \
+	output="$(perl "$INSTdir/configPath.pl" "$config" hostileDB checkm2DB metPhl2_db motus2_DB GTDBtk_DB sylph_DB sylph_taxDB)" \
 		|| die "Cannot read the database locations from $config. Check its paths (e.g. DBDir) and rerun the installer."
 	mapfile -t values <<<"$output"
 	HOSTILE_DB="${values[0]:-}"
@@ -394,6 +394,8 @@ read_database_locations() {
 	METAPHLAN_DB="${values[2]:-}"
 	MOTUSDB="${values[3]:-}"
 	GTDBTK_DB="${values[4]:-}"
+	SYLPH_DB="${values[5]:-}"
+	SYLPH_TAXDB="${values[6]:-}"
 	HOSTILE_DB="${HOSTILE_DB%/}"
 	METAPHLAN_DB="${METAPHLAN_DB%/}"
 	MOTUSDB="${MOTUSDB%/}" # the directory that holds db_mOTU/
@@ -473,6 +475,77 @@ database_current() {
 	local marker=$1
 	local expected=$2
 	((REFRESH_DATABASES == 0)) && [[ -f "$marker" ]] && [[ "$(<"$marker")" == "$expected" ]]
+}
+
+# sylph (-profileSylph): the prebuilt GTDB R232 databases and the GTDB R232 taxonomy of their genomes, as
+# the sylph documentation lists them (https://sylph-docs.github.io/pre-built-databases/). The authors ask
+# for downloads from their own host; https://storage.googleapis.com/sylph-stuff is its mirror. The
+# taxonomy file is the one "sylph-tax download" fetches (sylph-tax 1.9.2).
+SYLPH_DB_SOURCE="https://faust.compbio.cs.cmu.edu/sylph-stuff"
+SYLPH_TAX_SOURCE="https://zenodo.org/records/19646381/files"
+
+# Prints where a sylph file is downloaded from, by its name; nothing for any other file (a database
+# of another release or of the user's own genomes, which the installer leaves to the user).
+sylph_source_url() {
+	local name=${1##*/}
+	case "$name" in
+		gtdb-r232-c*-dbv*.syl2db|gtdb-r232-c*-dbv*.syldb) printf '%s/%s\n' "$SYLPH_DB_SOURCE" "$name" ;;
+		gtdb_r232_metadata.tsv.gz) printf '%s/%s\n' "$SYLPH_TAX_SOURCE" "$name" ;;
+	esac
+}
+
+# Downloads URL to FILE through FILE.part, which a further attempt resumes (wget -c): the database is
+# 20 GB. A complete download alone gets the final name.
+download_database_file() {
+	local url=$1 file=$2
+	"$MAMBA_E" run -n MF4 wget -c -nv -O "$file.part" "$url" && mv -f -- "$file.part" "$file"
+}
+
+# The sylph database (sylph_DB) and the taxonomy of its genomes (sylph_taxDB): two files. A file that is
+# there is used; one of the names above is downloaded; any other is left to the user.
+install_sylph_database() {
+	local marker expected file url directory created complete=1
+	if [[ -z "$SYLPH_DB" || -z "$SYLPH_TAXDB" ]]; then
+		skip_database sylph "sylph_DB or sylph_taxDB"
+		return 0
+	fi
+	marker="${SYLPH_DB%/*}/.mf4-sylph-version"
+	expected="${SYLPH_DB##*/}:${SYLPH_TAXDB##*/}"
+	if database_current "$marker" "$expected" && [[ -s "$SYLPH_DB" && -s "$SYLPH_TAXDB" ]]; then
+		return 0
+	fi
+	for file in "$SYLPH_DB" "$SYLPH_TAXDB"; do
+		url="$(sylph_source_url "$file")"
+		directory="${file%/*}"
+		if [[ -s "$file" ]] && { ((REFRESH_DATABASES == 0)) || [[ -z "$url" ]]; }; then
+			# e.g. downloaded by another installation that shares DBDir, or the user's own database
+			echo "Using existing sylph file $file"
+		elif [[ -z "$url" ]]; then
+			echo "WARNING: $file (sylph_DB or sylph_taxDB in config.txt) does not exist and is not a file the" \
+				"installer downloads (a GTDB R232 database of the sylph documentation, gtdb_r232_metadata.tsv.gz);" \
+				"put it there yourself." >&2
+			complete=0
+		else
+			echo "Downloading $url to $directory (the GTDB R232 sylph database is about 20 GB)"
+			created=0
+			[[ -d "$directory" ]] || created=1
+			if ensure_writable_directory "$directory" && retry_command "sylph download of ${file##*/}" 5 15 \
+				download_database_file "$url" "$file"; then
+				share_database "$file"
+				# a folder made here is opened like its files; an existing one keeps its permissions
+				if ((created)); then
+					chmod a+rx -- "$directory" 2>/dev/null || true
+				fi
+			else
+				echo "WARNING: the download of $url failed; continuing without it (-profileSylph needs $file)." >&2
+				complete=0
+			fi
+		fi
+	done
+	if ((complete)); then
+		write_marker "$marker" "$expected"
+	fi
+	return 0
 }
 
 # eggNOG-mapper v3 is not on Bioconda: MF4.yml pip-installs a GitHub release, which also sets the version here.
@@ -608,7 +681,8 @@ fi
 check_database_dir "$MFdir/config.txt"
 read_database_locations "$MFdir/config.txt"
 echo "Databases go where config.txt puts them: Hostile ${HOSTILE_DB:-(not set)}, CheckM2 ${CM2_DIAMOND_DB:-(not set)}," \
-	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}, GTDB-Tk ${GTDBTK_DB:-(not set)}"
+	"MetaPhlAn ${METAPHLAN_DB:-(not set)}, mOTUs ${MOTUSDB:-(not set)}, GTDB-Tk ${GTDBTK_DB:-(not set)}," \
+	"sylph ${SYLPH_DB:-(not set)}"
 
 handle_legacy_environments
 if ((CLEAN_INSTALL)); then
@@ -629,6 +703,8 @@ verify_environment_tools MF4 "$INSTdir/MF4.yml" "Protal profiling" \
 	protal protal_profile_utils
 verify_environment_tools MF4 "$INSTdir/MF4.yml" "mOTUs profiling" \
 	motus vsearch
+verify_environment_tools MF4 "$INSTdir/MF4.yml" "sylph profiling" \
+	sylph sylph-tax
 ensure_eggnog_mapper
 report_newest_eggnog_mapper
 ensure_yoke
@@ -774,6 +850,8 @@ elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 		fi
 	fi
 fi
+
+install_sylph_database
 
 # GTDB-Tk data is installed with get_gtdb.pl (about 110 GB); here it is only checked
 if [[ -z "$GTDBTK_DB" ]]; then

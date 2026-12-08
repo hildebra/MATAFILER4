@@ -534,6 +534,7 @@ Depending on flags, MATAFILER can write outputs from:
 | Kraken2 | Read-based taxonomic profiling. |
 | mOTUs | Marker-gene-based taxonomic profiling. |
 | MetaPhlAn | Marker-gene-based taxonomic profiling. |
+| sylph | Species-level profiling of the cleaned reads (short or long) against whole genomes, by default the GTDB R232 species representatives, with a taxonomic profile per sample and merged abundance tables. |
 | Protal | Marker-gene taxonomic profiling of raw reads (paired-end, single-end, PacBio or ONT), with a multi-sample abundance table and, with `-profileProtal 2`, strain MSAs. |
 | miTAG / ribosomal profiling | Ribosomal small- or large-subunit profiling. |
 | DIAMOND functional profiling | Read-based functional profiling against selected databases. |
@@ -544,7 +545,22 @@ These outputs are commonly summarized in or near:
 #OutPath/#RunID/pseudoGC/
 ```
 
-and related run-level folders. The precise file names depend on flags such as `-profileFunct`, `-DiaDBs`, `-profileRibosome`, `-profileMOTU2`, `-profileMetaphlan` or `-profileKraken`.
+and related run-level folders. The precise file names depend on flags such as `-profileFunct`, `-DiaDBs`, `-profileRibosome`, `-profileMOTU2`, `-profileSylph`, `-profileMetaphlan` or `-profileKraken`.
+
+With `-profileSylph 1`, the run has under `#OutPath/#RunID/pseudoGC/Phylo/`:
+
+| Output | Meaning |
+|---|---|
+| `sylph/<sample>.sylph.tsv` | sylph's profile of the sample: one row per detected genome of the database, with taxonomic and sequence abundance (percent), ANI to the reads and coverage. It holds the header alone when no genome is detected. |
+| `sylph/<sample>.sylphmpa` | Taxonomic profile by sylph-tax: one row per clade of every rank (`d__...\|p__...\|...\|s__...\|t__<genome>`), with `relative_abundance` (taxonomic abundance) and `sequence_abundance`, and ANI and coverage on the genome rows. The first line names the sample. |
+| `sylph/<sample>.sylph.sto` | Completion marker, written after both files. |
+| `sylph.taxonomic_abundance.tsv` | All samples merged by `sylph-tax merge --column relative_abundance`: clades of all ranks in rows (`clade_name`), samples in columns, zero where a clade was not detected. |
+| `sylph.sequence_abundance.tsv` | The same for `sequence_abundance`. |
+| `sylph.Smpl.cnts.stone` | Number of samples in the last merge; the tables are merged again when more samples have a profile. |
+
+The taxonomy is that of `sylph_taxDB`, by default GTDB R232, while the MAG and MGS
+taxonomy of GTDB-Tk in the same run is GTDB R226. To use the species rows alone, keep
+the rows of a merged table whose `clade_name` contains `|s__` but not `|t__`.
 
 With `-profileProtal 1` or `2`, each sample has:
 

@@ -93,7 +93,7 @@ Use `-outD` only if you do not want the default output directory below the gene 
 ## Assembly-independent profiling
 
 For database setup and individual RiboFind, functional, MetaPhlAn 4, mOTUs 4,
-and Protal commands, see the [read-based profiling tutorial](profiling_tutorial.md).
+sylph and Protal commands, see the [read-based profiling tutorial](profiling_tutorial.md).
 
 This mode is useful for highly complex communities where assembly is not expected to be productive.
 
