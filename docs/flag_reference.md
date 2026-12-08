@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.6.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.7.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.74` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.60` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.69` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -106,9 +106,9 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
 | `-useFastplong`, `-usePorechop` | integer | `0` | stable | 1: fastplong trims the adapters of long reads (ONT, PacBio; single-end FASTQ) while they are staged, before sdm filters them. `-usePorechop` is the former name; Porechop is no longer used. |
-| `-inputFQregex1` | string | `'.*1\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 1 in input fastq files |
-| `-inputFQregex2` | string | `'.*2\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 2 in input fastq files |
-| `-inputFQregexSingle` | string | `""` | stable | regex for detecting single end reads in input fastq files |
+| `-inputFQregex1` | string | `'.*1\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 1 in input fastq files. A map line `#inputFQregex1` overrides it for the rows after it (mapping_files.md). |
+| `-inputFQregex2` | string | `'.*2\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 2 in input fastq files. A map line `#inputFQregex2` overrides it for the rows after it (mapping_files.md). |
+| `-inputFQregexSingle` | string | `""` | stable | regex for detecting single end reads in input fastq files. A map line `#inputFQregexSingle` overrides it for the rows after it (mapping_files.md). |
 | `-inputFQregexTrustSingle` | integer | `0` | stable | if grep of files (rawSrchString) has multi assignments, which grep to trust more? |
 | `-inputBAMregex` | string | `""` | stable | Regex selecting SAM/BAM/CRAM inputs, singleton or paired (layout detected per file). SDM reads these directly, paired files as true pairs (name-sorted first if needed); raw mapping streams or caches extraction as needed. See mapping_files.md. Empty disables primary alignment discovery. |
 | `-inputCramReference` | string | `""` | stable | Indexed FASTA used to decode input CRAM, independently of the mapping target. Omit when HTSlib can resolve the reference itself. |

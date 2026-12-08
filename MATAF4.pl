@@ -324,7 +324,9 @@ sub createConsSNPandSVs;
 #       -predictEukGenes stop the run. MetaPhlAn 4.3, SemiBin2 2.6.2, MEGAHIT r20261126 in the installer.
 #4.6.0: 08.12.26: the installer installs the functional databases (helpers/install/funcDBs.pl); -DiaDBs ACL
 #       reads mobileOG-db (was ACLAME), -DiaDBs CZy dbCAN's CAZyDB.fa and its substrate table (was Cazys_2019).
-my $MATFILER_ver = "4.6.0";
+#4.7.0: 08.12.26: map lines #inputFQregex1, #inputFQregex2 and #inputFQregexSingle set the read-file patterns
+#       of the rows after them (beat -inputFQregex1/2/Single), with the same meaning as in protal 2.6.66.
+my $MATFILER_ver = "4.7.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -4176,15 +4178,35 @@ sub discoverSampleInputs {
 	$primaryDir = $map{$sample}{rddir} || "" unless defined($primaryDir);
 	my $prefix = $map{$sample}{prefix} || "";
 	my $supportSpec = $map{$sample}{SupportReads} || "";
+	# The patterns of the primary read files: the map's #inputFQregex1/2/Single lines where they set them for
+	# this sample (readMap), else -inputFQregex1/2/Single. With -pairedReadInput 0 read pairs are not searched.
+	# The patterns are part of the cache key, so a cached result never holds files found with other patterns.
+	my %primaryPatterns = (bam => $MFconfig{rawFileBamSrchSing} // "",
+		prefer_single => $MFconfig{prefSinglFQgreps} // 0);
+	foreach my $p (['read1', 'inputFQregex1', 'rawFileSrchStr1'], ['read2', 'inputFQregex2', 'rawFileSrchStr2'],
+			['single', 'inputFQregexSingle', 'rawFileSrchStrSingl']) {
+		my ($type, $tag, $option) = @{$p};
+		if ($type ne 'single' && ($MFconfig{readsRpairs} // 0) == 0) {
+			@primaryPatterns{$type, "${type}_from"} = ("", "not searched: -pairedReadInput 0");
+		} elsif (defined($map{$sample}{$tag})) {
+			@primaryPatterns{$type, "${type}_from"} = ($map{$sample}{$tag}, "map line #$tag");
+		} else {
+			@primaryPatterns{$type, "${type}_from"} = ($MFconfig{$option} // "", "option -$tag");
+		}
+	}
+	my $patternKey = join("\0", map { $primaryPatterns{$_} } qw(read1 read2 single bam prefer_single));
 	my $cached = $map{$sample}{inputDiscovery};
 	return $cached
 		if (ref($cached) eq "HASH"
 			&& $cached->{primary_dir} eq $primaryDir
-			&& $cached->{support_spec} eq $supportSpec);
+			&& $cached->{support_spec} eq $supportSpec
+			&& ($cached->{primary_pattern_key} // "") eq $patternKey);
 
 	my $result = {
 		primary_dir => $primaryDir,
 		support_spec => $supportSpec,
+		primary_patterns => \%primaryPatterns,
+		primary_pattern_key => $patternKey,
 		support_technology => "",
 		primary => { read1 => [], read2 => [], single => [], bam => [], file_sizes => {} },
 		support => { read1 => [], read2 => [], single => [], bam => [], file_sizes => {} },
@@ -4241,13 +4263,7 @@ sub discoverSampleInputs {
 			$result->{primary_missing_dir} = 1;
 		} else {
 			my $found = eval {
-				discoverReadFiles($primaryDir, $prefix, {
-					read1 => $MFconfig{readsRpairs} != 0 ? $MFconfig{rawFileSrchStr1} : "",
-					read2 => $MFconfig{readsRpairs} != 0 ? $MFconfig{rawFileSrchStr2} : "",
-					single => $MFconfig{rawFileSrchStrSingl},
-					bam => $MFconfig{rawFileBamSrchSing},
-					prefer_single => $MFconfig{prefSinglFQgreps},
-				});
+				discoverReadFiles($primaryDir, $prefix, \%primaryPatterns);
 			};
 			if (!$found) {
 				$result->{primary_error} = $@ || "Could not discover primary inputs in $primaryDir\n";
@@ -7573,7 +7589,12 @@ sub seedUnzip2tmp{
 	
 	#could not find any files.. report this to user
 	if (@pa1 == 0 && @pas ==0 && @paBam == 0 && @paX1 == 0 && @paXs ==0 && @paBamX ==0 ){
-		my $msg = "Can;t find files in $fastp\nUsing search pattern: $smplPrefix$MFconfig{rawFileSrchStr1}  $smplPrefix$MFconfig{rawFileSrchStr2}\n$smplPrefix$MFconfig{rawFileSrchStrSingl}\n";
+		my $pat = $inputDiscovery->{primary_patterns};
+		my $msg = "Can't find files in $fastp for sample $curSmpl"
+			.(($smplPrefix // "") ne "" ? " (file names starting with $smplPrefix)" : "")."\nUsing search patterns:\n";
+		foreach my $type (qw(read1 read2 single)) {
+			$msg .= "  $type: '$pat->{$type}' (".$pat->{"${type}_from"}.")\n";
+		}
 		die $msg if ($MFconfig{abortOnEmptyInput});
 		print $msg;$totalInputSizeMB=0;$map{$curSmpl}{inputFileSizeMB} =0;$map{$curSmpl}{inputXFileSizeMB} =0;
 		#return ("EMPTY_DO_NEXT",\@pa1,\@pa2, \@pas, 0, "", "",\@libInfo, "",$totalInputSizeMB);

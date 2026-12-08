@@ -2048,6 +2048,10 @@ sub readMap{
 	my $xtraCol = -1;
 	my $relaxSmplID = 0;
 	my @dir2dirsA;
+	# Read-file patterns from #inputFQregex1, #inputFQregex2 and #inputFQregexSingle lines: each applies to the
+	# rows after it, until the next line of the same tag (as #DirPath). Rows before any such line keep the
+	# command-line options. protal 2.6.66 and later reads the same lines (ribotal src/IO/MatafilerMap.h).
+	my %inputFQregex;
 	my %trackMGs; my %trackAGs; #hashes to track the last (final) sample in each mapgroup.. important to know this to check if assembly / mapping is done 
 	my %memberMGs ; my %memberAGs ;
 	my %trackDirs;
@@ -2066,6 +2070,19 @@ sub readMap{
 		next if (length($line) <= 1);
 		if ($line =~ m/^#/ && $cnt > 0 ){#check for ssome global parameters
 			if ($line =~ m/^#DirPath\s(\S+).*$/){$dir2dirs = resolve_path($1); $dir2dirs.="/" unless ($dir2dirs=~m/\/$/); push(@dir2dirsA,$dir2dirs);}
+			if ($line =~ m/^#(inputFQregex(?:1|2|Single))(?:[ \t]|$)/){
+				# as protal: the value runs from after the tag to the next tab, without the spaces around it
+				my $tag = $1;
+				my ($value) = $line =~ m/^\S+[ \t]*([^\t]*)/;
+				$value =~ s/ +$//;
+				my $where = "readMap: line ".($cnt+1)." of map $inF";
+				die "$where: #$tag has no value\n" if ($value eq "");
+				unless (eval { qr/$value/; 1 }){
+					(my $err = $@) =~ s/ at \S+ line \d+\.?\s*$//;
+					die "$where: #$tag '$value' is not a valid regular expression: $err\n";
+				}
+				$inputFQregex{$tag} = $value;
+			}
 			if ($line =~ m/^#OutPath\s+(\S+)/){
 				$dir2out = resolve_path($1); $inDirSet=0;$dir2out .= "/" if ($dir2out !~ m/\/$/);
 			}
@@ -2170,6 +2187,7 @@ sub readMap{
 		$ret{$curSmp}{dir} = $cdir;#this one should stay without a tag
 		$ret{$curSmp}{rddir} = $cdir ne "" ? _join_path($dir2dirs, $cdir) : "";
 		$ret{$curSmp}{clip} = $illuminaClip;
+		$ret{$curSmp}{$_} = $inputFQregex{$_} for (keys %inputFQregex); #only the patterns a map line set
 		$ret{$curSmp}{rddir} .="/"
 			if ($ret{$curSmp}{rddir} ne "" && $ret{$curSmp}{rddir} !~ m/\/$/);
 		#die "$ret{$curSmp}{rddir} $dirCol $cdir $curSmp\n $smplCol $dirCol\n";

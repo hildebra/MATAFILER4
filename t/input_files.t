@@ -3,10 +3,15 @@ use warnings;
 use Test::More;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
+use File::Basename qw(basename);
+use File::Spec;
+use Cwd qw(abs_path);
+use List::Util qw(sum);
+use FindBin qw($Bin);
 
-use lib '.';
+use lib "$Bin/..";
 use Mods::GenoMetaAss qw(
-	parseSupportReads normaliseSupportReads discoverReadFiles readMap
+	parseSupportReads normaliseSupportReads discoverReadFiles readMap readMapS
 	addFileLocs2AssmGrp getRawSeqsAssmGrp getCleanSeqsAssmGrp hasSuppRds
 	getRawLibrariesAssmGrp getCleanLibrariesAssmGrp
 );
@@ -263,5 +268,107 @@ is_deeply($clean_r2, ['B.2.clean.fq.gz', 'A.lane1.2.clean.fq.gz', 'A.lane2.2.cle
 is_deeply($clean_tech, [qw(ill ill ill)], 'read technology remains aligned with expanded clean libraries');
 ok(!hasSuppRds(\%assembly_groups, 'groupA', 'B'), 'empty support arrays do not count as support reads');
 ok(hasSuppRds(\%assembly_groups, 'groupA', 'A'), 'non-empty support input is detected');
+
+# ---------------- #inputFQregex1, #inputFQregex2 and #inputFQregexSingle map lines ----------------
+# A line sets a read-file pattern for the rows after it, until the next line of the same tag; rows before
+# any such line use the command-line options. MATAF4.pl's discoverSampleInputs runs on the readMap result.
+our (%MFconfig, %map);
+{
+	open(my $fh, '<', "$Bin/../MATAF4.pl") or die "Cannot read MATAF4.pl: $!";
+	my $source = do { local $/; <$fh> };
+	my ($body) = $source =~ /(^sub discoverSampleInputs[^\n]*\{.*?^\})/ms;
+	die "Missing sub discoverSampleInputs in MATAF4.pl\n" unless defined $body;
+	eval $body; die "discoverSampleInputs: $@" if $@;
+}
+sub write_lines {
+	my ($path, @lines) = @_;
+	open(my $fh, '>', $path) or die "Cannot create $path: $!";
+	print {$fh} map { "$_\n" } @lines;
+	close($fh);
+}
+my $regex_dir = "$tmp/regex_reads";
+make_path($regex_dir);
+# every sample has files of both namings, _1/_2 and _R1_001/_R2_001, and a single-read file
+for my $sample (qw(Cmd Map1 Map2 Mix)) {
+	touch_file("$regex_dir/$sample.lane$_")
+		for qw(_1.fq.gz _2.fq.gz _R1_001.fastq.gz _R2_001.fastq.gz .single.fastq.gz);
+}
+my $regex_map_file = "$tmp/regex_lines.map";
+write_lines($regex_map_file,
+	"#SmplID\tSmplPrefix",
+	"#DirPath\t$regex_dir",
+	"#OutPath\t$out_dir",
+	"#RunID\tregex_run",
+	"Cmd\tCmd.",
+	"#inputFQregex1\t ".'_R1_001\.fastq\.gz$'."  \tnewer runs", #spaces around the value, a note after a tab
+	"#inputFQregex2\t".'_R2_001\.fastq\.gz$',
+	"Map1\tMap1.",
+	"#inputFQregexSingle\t".'\.single\.fastq\.gz$',
+	"Map2\tMap2.",
+	"#inputFQregex1\t".'_1\.fq\.gz$',
+	"#inputFQregex2\t".'_2\.fq\.gz$',
+	"Mix\tMix.",
+);
+my ($regex_map) = readMap($regex_map_file, -1, {}, {}, 0);
+ok(!exists $regex_map->{Cmd}{$_}, "a row before any map line has no $_")
+	for qw(inputFQregex1 inputFQregex2 inputFQregexSingle);
+is($regex_map->{Map1}{inputFQregex1}, '_R1_001\.fastq\.gz$',
+	'the value runs to the next tab, without the spaces around it');
+is($regex_map->{Map2}{inputFQregex1}, '_R1_001\.fastq\.gz$', 'a map line applies to all rows after it');
+ok(!exists $regex_map->{Map1}{inputFQregexSingle}, 'a row before a #inputFQregexSingle line has none');
+is($regex_map->{Mix}{inputFQregex1}, '_1\.fq\.gz$', 'a later line of the same tag replaces the pattern');
+is($regex_map->{Mix}{inputFQregexSingle}, '\.single\.fastq\.gz$', 'lines of other tags keep their pattern');
+
+%map = %{$regex_map};
+%MFconfig = (readsRpairs => -1, rawFileSrchStr1 => '_1\.fq\.gz$', rawFileSrchStr2 => '_2\.fq\.gz$',
+	rawFileSrchStrSingl => '', rawFileBamSrchSing => '', prefSinglFQgreps => 0, doDateFileCheck => 0);
+sub discovered {
+	my ($sample) = @_;
+	my $found = discoverSampleInputs($sample);
+	is($found->{primary_error}, '', "$sample: no discovery error");
+	return [map { @{$found->{primary}{$_}} } qw(read1 read2 single)];
+}
+is_deeply(discovered('Cmd'), [qw(Cmd.lane_1.fq.gz Cmd.lane_2.fq.gz)],
+	'a row before the map lines uses the command-line patterns');
+is_deeply(discovered('Map1'), [qw(Map1.lane_R1_001.fastq.gz Map1.lane_R2_001.fastq.gz)],
+	'a row after the map lines uses their patterns, not the command line');
+is_deeply(discovered('Map2'), [qw(Map2.lane_R1_001.fastq.gz Map2.lane_R2_001.fastq.gz Map2.lane.single.fastq.gz)],
+	'#inputFQregexSingle adds single-read files');
+is_deeply(discovered('Mix'), [qw(Mix.lane_1.fq.gz Mix.lane_2.fq.gz Mix.lane.single.fastq.gz)],
+	'later map lines give the later rows their patterns');
+my $map2_patterns = discoverSampleInputs('Map2')->{primary_patterns};
+is($map2_patterns->{read1_from}, 'map line #inputFQregex1', 'the patterns record that a map line set them');
+like(discoverSampleInputs('Cmd')->{primary_patterns}{single_from}, qr/option -inputFQregexSingle/,
+	'and when the command line set them');
+
+my $cached = discoverSampleInputs('Map1');
+is(discoverSampleInputs('Map1'), $cached, 'the discovery of a sample is cached');
+delete @{$map{Map1}}{qw(inputFQregex1 inputFQregex2)};
+is_deeply(discovered('Map1'), [qw(Map1.lane_1.fq.gz Map1.lane_2.fq.gz)],
+	'the cache does not return files found with other patterns');
+$MFconfig{readsRpairs} = 0;
+is_deeply(discovered('Map2'), [qw(Map2.lane.single.fastq.gz)],
+	'-pairedReadInput 0: read pairs are not searched, even with map lines');
+
+for my $bad (["#inputFQregex2\t", 'has no value', 'an empty value'],
+		["#inputFQregex2\t   ", 'has no value', 'a value of spaces'],
+		["#inputFQregexSingle\t(unclosed", 'is not a valid regular expression', 'an invalid regular expression']) {
+	my ($line, $message, $what) = @{$bad};
+	my $bad_map = "$tmp/regex_bad.map";
+	write_lines($bad_map, "#SmplID\tSmplPrefix", "#DirPath\t$regex_dir", "#OutPath\t$out_dir",
+		"#RunID\tregex_bad", "Cmd\tCmd.", $line, "Map1\tMap1.");
+	ok(!eval { readMap($bad_map, -1, {}, {}, 0); 1 }, "$what stops readMap");
+	(my $tag = $line) =~ s/\t.*//s;
+	like($@, qr/line 6 of map \Q$bad_map\E: \Q$tag\E.*\Q$message\E/, "$what: the message names the line and the tag");
+}
+
+# each map of a readMapS set starts again from the command line
+my $second_map_file = "$tmp/regex_second.map";
+write_lines($second_map_file, "#SmplID\tSmplPrefix", "#DirPath\t$regex_dir", "#OutPath\t$out_dir",
+	"#RunID\tregex_run", "Second\tSecond.");
+my ($maps) = readMapS("$regex_map_file,$second_map_file", 0);
+is($maps->{Mix}{inputFQregex1}, '_1\.fq\.gz$', 'readMapS: the first map keeps its lines');
+ok(!exists $maps->{Second}{inputFQregex1} && !exists $maps->{Second}{inputFQregexSingle},
+	'readMapS: rows of the next map use the command line');
 
 done_testing();

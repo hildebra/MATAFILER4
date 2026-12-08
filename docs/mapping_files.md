@@ -98,6 +98,9 @@ Sample04	Sample04_dir	Subject02
 | `#illuminaClip` | path | Per-map Illumina adapter/clip file path used by trimming-related routines. |
 | `#RelaxSMPLID` | `TRUE` | Relaxes some sample-ID checks. Use only for legacy maps; new maps should not require this. |
 | `#WARNING` | `OFF` | Disables selected map safety warnings, including duplicate read-location checks and numeric assembly-group warnings. Use only after manual review. |
+| `#inputFQregex1` | regular expression | Selects the read-1 files of the sample rows after this line, instead of `-inputFQregex1`. See [Read-file patterns in the map](#read-file-patterns-in-the-map). |
+| `#inputFQregex2` | regular expression | Selects the read-2 files of the sample rows after this line, instead of `-inputFQregex2`. |
+| `#inputFQregexSingle` | regular expression | Selects the single-read files of the sample rows after this line, instead of `-inputFQregexSingle`. |
 
 `#RelaxSMPLID TRUE` does not make arbitrary sample IDs safe. It only relaxes selected checks; downstream file names, FASTA headers, and matrices are still easier to handle when sample IDs are simple.
 
@@ -314,7 +317,30 @@ Sample01	Sample01_	Subject01
 Sample02	Sample02_	Subject01
 ```
 
-The exact R1/R2/single-read files are then selected by the command-line regular expressions such as `-inputFQregex1`, `-inputFQregex2`, and `-inputFQregexSingle`. Primary BAM input is selected in the same way with `-inputBAMregex`, as described below.
+The exact R1/R2/single-read files are then selected by the regular expressions of the command-line options `-inputFQregex1`, `-inputFQregex2`, and `-inputFQregexSingle`, or of the map lines `#inputFQregex1`, `#inputFQregex2` and `#inputFQregexSingle` above the sample's row (next section). Primary BAM input is selected with `-inputBAMregex`, as described below; it has no map line.
+
+### Read-file patterns in the map
+
+A map can carry the patterns that find each sample's read files, so the same map works without the `-inputFQregex*` options:
+
+```text
+#SmplID	SmplPrefix	AssmblGrps
+#OutPath	/path/to/results
+#RunID	pattern_example
+#DirPath	/data/fastq
+Sample01	Sample01_	Subject01
+#inputFQregex1	(.*_R1_001\.fastq\.gz)|(.*[_\.]1\.f[^\.]*q\.gz)$
+#inputFQregex2	(.*_R2_001\.fastq\.gz)|(.*[_\.]2\.f[^\.]*q\.gz)$
+#inputFQregexSingle	.*\.single\.fastq\.gz$
+Sample02	Sample02_	Subject01
+Sample03	Sample03_	Subject02
+```
+
+- A line is the tag, a tab and a regular expression. The value runs to the next tab, without the spaces around it, so a note can follow after another tab.
+- It applies to the sample rows after it, until the next line of the same tag, as `#DirPath` does. Rows before any such line (`Sample01` above) use `-inputFQregex1`, `-inputFQregex2` and `-inputFQregexSingle`, or their defaults. A map line beats the command line for its rows. Each map of a comma-separated `-map a.map,b.map` set starts again from the command line.
+- An empty value or an invalid regular expression stops the map reading, naming the line.
+- The patterns select files as the options do: after the `SmplPrefix` filter, with `-inputFQregexTrustSingle` deciding files that match a pair and the single pattern. Read pairs are not searched with `-pairedReadInput 0`, whatever the map says.
+- protal 2.6.66 and later reads the same lines (`protal --map study.map -o out`), so both tools pick the same files from one map. protal compiles the patterns with C++ `std::regex` (ECMAScript), so write them in the part of the syntax both understand: no lookbehind (`(?<=...)`, `(?<!...)`), no `\Q...\E`, no named groups, no inline modifiers such as `(?i)`. Character classes, alternation, groups, `\.`, `^` and `$` work in both.
 
 ### Using BAM files as primary input
 
