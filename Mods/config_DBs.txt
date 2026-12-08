@@ -41,7 +41,9 @@ checkm2DB	[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd	#CheckM2 >= 1.1
 #GTDBtk_DB	[DBDir]/GTDBtk_ref/
 GTDBtk_DB	[DBDir]/MarkerG/GTDB_r226_MGTK/gtdb/r226	#GTDB-Tk 2.4.1-2.6.1; get_gtdb.pl --tk extracts it here #Updated by get_gtdb.pl
 #GTDBtk_mash	[DBDir]//MarkerG/GTDB_r207v2_MF/gtdb/mashD	#Updated by get_gtdb.pl #Updated by get_gtdb.pl
-#this is used for GTDB python script from Joachim and MAG->GTDB marker gene tasks.. independent of GTDBtk version
+#GTDB marker HMMs for ContigStats (secScripts/assemblies/gtdbMarkers.pl) when GTDBtk_DB holds no
+#markers/ folder; helpers/install/gtdbMarkerHMMs.pl writes it (installer.sh runs it as needed)
+GTDBmarkerHMMs	[DBDir]/MarkerG/GTDBmarkerHMMs/
 GTDBtk_skani	[DBDir]/GTDBtk/Skani/
 GTDBPath	[DBDir]//MarkerG/GTDB_r226_MGTK/markerGenes	#Updated by get_gtdb.pl
 GTDB_GTDB	[DBDir]//MarkerG/GTDB_r226_MGTK/gtdb_r226_lineageGTDB.tab	#Updated by get_gtdb.pl

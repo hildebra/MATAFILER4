@@ -125,6 +125,29 @@ helpers/install/get_gtdb.pl all -v 226 -t /path/to/download/to -d /path/to/extra
 
 Delete the download directory only after confirming that the extracted database paths are configured correctly.
 
+### GTDB marker HMMs
+
+Every assembly gets its GTDB bac120/ar53 marker genes (ContigStats `G`,
+`ContigStats/GTDBmg/marker_genes_meta.tsv`), which `geneCat.pl -MGset GTDB` and the MGS
+steps read. `secScripts/assemblies/gtdbMarkers.pl` finds them with the 168 marker HMMs of
+the installed GTDB release:
+
+1. the `markers/` folder of the GTDB-Tk data (`GTDBtk_DB`), when it holds all 168 models;
+2. otherwise MATAFILER4's own copy (`GTDBmarkerHMMs`, default `[DBDir]/MarkerG/GTDBmarkerHMMs/`),
+   which `helpers/install/gtdbMarkerHMMs.pl` cuts out of the Pfam 33.1 and TIGRFAMs 15.0
+   libraries, the releases of GTDB's marker models.
+
+The installer runs `gtdbMarkerHMMs.pl`, which does nothing when either folder is already
+complete. `MATAF4.pl` stops at start when an assembly run (`-assembleMG`) finds neither, and
+`-checkInstall` reports which folder is used.
+
+Each marker table has a stone, `marker_genes.sto`, recording the extractor version, the
+GTDB release and a fingerprint of the models (name, accession, length, checksum and score
+cutoffs, so the same models in either folder count as the same). A table without this stone
+(made by the former `extract_gtdb_mg.py`) or with another extractor version or other models
+is extracted again on the next run; the sample is reopened for that, and only its ContigStats
+`G` step runs again.
+
 The exact `config_DB` keys required for RiboFind, functional profiling,
 MetaPhlAn 4, mOTUs 4, and Protal are listed in the
 [read-based profiling tutorial](profiling_tutorial.md#2-link-the-databases-in-config_db).

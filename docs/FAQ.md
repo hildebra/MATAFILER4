@@ -79,9 +79,15 @@ You can also delete **all** jobs where the dependency failed, saving you a lot o
 
 #### Recursion error while running contig stats
 
-**Problem:** While calculating contig stats for large samples, you may encounter `RecursionError: maximum recursion depth exceeded in comparison` error. 
+**Problem:** Before MATAFILER4 4.4.0, ContigStats of large assemblies failed with `RecursionError: maximum recursion depth exceeded in comparison`, raised by `extract_gtdb_mg.py`.
 
-**Solution:** Increase the recursion depth in `extract_gtdb_mg.py` by using `sys.setrecursionlimit()` function, e.g. include `sys.setrecursionlimit(1500)` at the beginning of the python script. 
+**Solution:** Update MATAFILER4 and rerun the installer. Since 4.4.0, `secScripts/assemblies/gtdbMarkers.pl` (Perl, part of MATAFILER4) extracts the GTDB marker genes instead, and the next run extracts them again for every assembly whose table was made by `extract_gtdb_mg.py`. A `gits/XGTDB/` checkout edited as this FAQ once advised no longer stops the installer; it can be deleted.
+
+#### "GTDB marker genes (ContigStats G) need the GTDB marker HMMs"
+
+**Problem:** `MATAF4.pl` stops at start with this message.
+
+**Solution:** Run `perl $MF4DIR/helpers/install/gtdbMarkerHMMs.pl` (it writes the folder of config key `GTDBmarkerHMMs`), or install the GTDB-Tk data with `get_gtdb.pl ... --tk split` and point `GTDBtk_DB` at it. See [Configuration](configuration.md#gtdb-marker-hmms).
 
 #### Unusually high quality values
 

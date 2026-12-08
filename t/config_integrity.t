@@ -66,7 +66,8 @@ is_deeply(\@missing_paths, [], 'every repository path named in the configuration
 my @sources;
 File::Find::find({ no_chdir => 1, wanted => sub {
 	my $path = $File::Find::name;
-	if (-d $path && $path =~ m{/(?:\.git|t|docs|doc|examples)$}) { $File::Find::prune = 1; return; }
+	# .claude/ holds agent worktrees: other checkouts, not this one's code
+	if (-d $path && $path =~ m{/(?:\.git|\.claude|t|docs|doc|examples)$}) { $File::Find::prune = 1; return; }
 	push @sources, $path if -f $path && $path =~ /\.(?:pl|pm)$/;
 } }, $root);
 

@@ -649,24 +649,6 @@ elif "$MAMBA_E" run -n MF4 hostile --help >/dev/null 2>&1; then
 	fi
 fi
 
-XGTDB_DIR="$MFdir/gits/XGTDB"
-XGTDB_REVISION="0e944a700b96bb7b31f12f03ece969d16bcd1a10"
-if [[ ! -e "$XGTDB_DIR" ]]; then
-	echo "Installing extract_gtdb_mg at revision $XGTDB_REVISION"
-	git clone --no-checkout https://github.com/4less/extract_gtdb_mg.git "$XGTDB_DIR"
-	git -C "$XGTDB_DIR" checkout --detach "$XGTDB_REVISION"
-elif [[ -d "$XGTDB_DIR/.git" ]]; then
-	installed_revision="$(git -C "$XGTDB_DIR" rev-parse HEAD)"
-	[[ "$installed_revision" == "$XGTDB_REVISION" ]] || \
-		die "$XGTDB_DIR is at $installed_revision, expected $XGTDB_REVISION. Preserve any local work, then replace or update this checkout."
-	git -C "$XGTDB_DIR" diff --quiet --ignore-submodules -- || \
-		die "$XGTDB_DIR contains local changes; restore or preserve them before rerunning the installer."
-	git -C "$XGTDB_DIR" diff --cached --quiet --ignore-submodules -- || \
-		die "$XGTDB_DIR contains staged local changes; restore or preserve them before rerunning the installer."
-else
-	die "$XGTDB_DIR exists but is not a Git checkout. Move it aside and rerun the installer."
-fi
-
 ensure_environment MF4gtdbtk "$INSTdir/GTDBTK.yml"
 ensure_environment MF4semibin "$INSTdir/SemiBin.yml"
 ensure_genomeface_environment
@@ -789,6 +771,14 @@ else
 		echo "NOTE: no GTDB-Tk data at $GTDBTK_DB (GTDBtk_DB). GTDB-Tk $GTDBTK_VERSION needs the" \
 			"$(database_folder gtdbtk "$GTDBTK_VERSION") data; see the get_gtdb.pl command below."
 	fi
+fi
+
+# GTDB marker HMMs for the marker genes of every assembly (ContigStats G). Installed
+# GTDB-Tk data holds them; otherwise MATAFILER4 cuts its own copy (GTDBmarkerHMMs) out of
+# the Pfam 33.1 and TIGRFAMs 15.0 libraries (about 370 MB of downloads, not kept).
+if ! perl "$MFdir/helpers/install/gtdbMarkerHMMs.pl" -config "$MFdir/config.txt"; then
+	echo "WARNING: the GTDB marker HMMs could not be installed. Assemblies get no GTDB marker genes" \
+		"until 'perl $MFdir/helpers/install/gtdbMarkerHMMs.pl' succeeds." >&2
 fi
 
 ensure_environment MF4phylo "$INSTdir/phylo.yml"

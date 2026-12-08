@@ -70,6 +70,11 @@ use Mods::RibosomeState qw(
 	ribosome_merge_manifest
 );
 use Mods::phyloTools qw(fixHDs4Phylo);
+use Mods::MarkerGenes qw(
+	gtdb_markers_status gtdb_markers_complete fmg_markers_complete
+	current_gtdb_marker_hmms require_gtdb_marker_hmms
+	$GTDB_MARKER_EXTRACTOR_VERSION $GTDB_MARKER_STONE $FMG_STONE
+);
 use Mods::Binning qw (getBinSubdirName binningOutputsComplete repairSCGBinnerLabels );
 use Mods::Subm qw (qsubSystemWaitMaxJobs qsubSystem emptyQsubOpt findQsubSys qsubSystemJobAlive MFnext add2SampleDeps numUserJobs numLiveUserJobs numActiveUserJobs recordSampleLockJobs sampleLockActiveJobs primeSampleLockJobSnapshot slurmJobFailureSummary submitSlurmWithDependencyRecovery deferredSubmissionDependency submissionDependencyDeferred submissionDependencyFailed handleSubmissionFailure);
 use Mods::WorkflowState qw(inspect_workflow_state encode_state_report);
@@ -307,7 +312,12 @@ sub createConsSNPandSVs;
 #       members waited for that binning forever, without any job.
 #4.3.8: 07.12.26: -rmSmplLocks removes only locks from before the run; it removed this run's own locks on
 #       every loop pass, so the next pass submitted still running jobs again (7 copies of one binning).
-my $MATFILER_ver = "4.3.8";
+#4.4.0: 08.12.26: GTDB marker genes come from secScripts/assemblies/gtdbMarkers.pl (Perl, hmmsearch per
+#       marker HMM of the installed GTDB release) instead of extract_gtdb_mg.py, which crashed on large
+#       assemblies; tables of the old script are extracted again. Empty marker tables are complete (stones),
+#       ContigStats runs without read mapping, zero-gene assemblies pass gene prediction, and members of an
+#       assembly group take turns on its shared ContigStats/ (audit 2026-12-08).
+my $MATFILER_ver = "4.4.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -473,6 +483,9 @@ if (!$MFconfig{inspectState} && $runOptions{loopCount} && (
 		"disable rewrite options before starting a looped run.\n";
 }
 checkMF(1) unless ($MFconfig{inspectState});
+# every assembly gets its GTDB marker genes (ContigStats G): find the marker HMMs
+# before any job is submitted, not in the first ContigStats job
+require_gtdb_marker_hmms() if ($MFopt{DoAssembly} && !$MFconfig{inspectState});
 
 
 
@@ -780,7 +793,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	my $finAssLoc = "$finalCommAssDir/scaffolds.fasta.filt";
 	my $ContigStatsDir  = "$curOutDir/$preDIRs{dir_ContigStats}/";
 	my $coveragePerCtg = "$ContigStatsDir/Coverage.percontig.gz";
-	my $markerGenesPerCtg = "$finalCommAssDir/ContigStats/GTDBmg/marker_genes_meta.tsv"; #GTDB marker genes
+	my $markerGenesDir = "$finalCommAssDir/ContigStats/GTDBmg"; #GTDB marker genes (Mods::MarkerGenes)
 	my $suppCoveragePerCtg = "$ContigStatsDir/Cov.sup.percontig.gz";
 	my $nonParDir = $curOutDir."nonpareil/";
 	#SNP calling on assembly related files
@@ -1099,7 +1112,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	#print "$ePreAssmbly,$doPreAssmFlag,$postPreAssmblGo,$ePreAssmblPck\n$finalCommAssDir/$checkpointNames{preAssemblyDone}\n$metaGpreAssmblDir/moved.sto\n";
 	
 	my $eCovAsssembly = 1; $eCovAsssembly = 0 if (!fileGZe($coveragePerCtg) );
-	$eCovAsssembly = 0 if (!fileGZe( $markerGenesPerCtg) && $AssemblyGo);
+	$eCovAsssembly = 0 if (!gtdb_markers_complete($markerGenesDir) && $AssemblyGo);
 	#die "COV: $eCovAsssembly\n";
 	my $eSuppCovAsssembly = 0; $eSuppCovAsssembly = 1 if (fileGZe($suppCoveragePerCtg));
 	#die "$eCovAsssembly  $eSuppCovAsssembly  $suppCoveragePerCtg\n";
@@ -2731,6 +2744,10 @@ sub sampleCompletionRequestSignature {
 		# 2: every library and kind of reads profiled; -profileProtal 2 keeps the SAM.
 		$configuration{protal_contract} = 2;
 	}
+	# GTDB marker genes (ContigStats G): a new extractor version or other marker HMMs
+	# re-open finished samples, whose stale tables are then extracted again
+	$configuration{gtdb_marker_extractor} = $GTDB_MARKER_EXTRACTOR_VERSION;
+	$configuration{gtdb_marker_hmms} = current_gtdb_marker_hmms()->{fingerprint} // '';
 
 	return completion_request_signature({
 		completion_contract => 3,
@@ -2874,11 +2891,15 @@ sub sampleCompletionComponents {
 			};
 		}
 	}
+	# marker tables may be empty (no marker genes): FMG.sto marks a finished fetchMG
+	# table (a non-empty table from before the stone also counts); a GTDB table counts
+	# only with its provenance stone, so tables of extract_gtdb_mg.py are made again
 	push @contigStatsChecks,
-		{id => 'fetchmg', kind => 'nonempty_any', paths => $candidateFiles->(
-			($context->{assembly_dir} || '').'ContigStats/FMG/FMGids.txt')},
-		{id => 'gtdb_markers', kind => 'nonempty_any', paths => $candidateFiles->(
-			($context->{assembly_dir} || '').'ContigStats/GTDBmg/marker_genes_meta.tsv')},
+		{id => 'fetchmg', kind => 'nonempty_any', paths => [
+			($context->{assembly_dir} || '')."ContigStats/FMG/$FMG_STONE",
+			@{$candidateFiles->(($context->{assembly_dir} || '').'ContigStats/FMG/FMGids.txt')}]},
+		{id => 'gtdb_markers', kind => 'exists', path =>
+			($context->{assembly_dir} || '')."ContigStats/GTDBmg/$GTDB_MARKER_STONE"},
 		{id => 'gene_statistics', kind => 'nonempty',
 			path => "$contigRoot/GeneStats.txt", required => 0};
 	if ($MFopt{kmerPerGene}) {
@@ -3291,9 +3312,10 @@ sub cleanupCompletionRequirements {
 			qw(percontig median.percontig pergene count_pergene);
 	}
 	my $subparts = $args{contig_subparts} || '';
-	push @nonemptyFiles, "$args{assembly_dir}/ContigStats/FMG/FMGids.txt"
+	# marker tables may be empty; their stones say they are finished
+	push @exists, "$args{assembly_dir}/ContigStats/FMG/$FMG_STONE"
 		if $subparts =~ /F/;
-	push @nonemptyFiles, "$args{assembly_dir}/ContigStats/GTDBmg/marker_genes_meta.tsv"
+	push @exists, "$args{assembly_dir}/ContigStats/GTDBmg/$GTDB_MARKER_STONE"
 		if $subparts =~ /G/;
 	push @nonemptyFiles, "$args{assembly_dir}/ContigStats/scaff.pergene.4kmer.pm5"
 		if $MFopt{kmerPerGene} && $subparts =~ /4/;
@@ -6075,8 +6097,11 @@ sub contigStatsOutputsComplete {
 	$CSfilesComplete = 0  if ($MFopt{kmerPerGene} && $AssemblyGo && ! fileGZs("$assD/ContigStats/scaff.pergene.4kmer.pm5" ));
 	my $supportCoverageComplete = contig_stats_coverage_complete($ContigStatsDir, "Cov.sup");
 	$CSfilesComplete = 0 if ($requireSupportCoverage && !$supportCoverageComplete);
-	$CSfilesComplete = 0  if ($subprts =~ m/F/ && ! fileGZs( "$assD/ContigStats//FMG/FMGids.txt" ));
-	$CSfilesComplete = 0  if ($subprts =~ m/G/ && ! fileGZs( "$assD/ContigStats/GTDBmg/marker_genes_meta.tsv" ));
+	# marker tables are complete with their stone (an empty table is valid); a GTDB
+	# table without the stone of the current extractor and marker HMMs is made again
+	$CSfilesComplete = 0  if ($subprts =~ m/F/ && !fmg_markers_complete("$assD/ContigStats/FMG",
+		adopt => !$MFconfig{inspectState}));
+	$CSfilesComplete = 0  if ($subprts =~ m/G/ && !gtdb_markers_complete("$assD/ContigStats/GTDBmg"));
 	return $CSfilesComplete;
 }
 
@@ -6093,6 +6118,14 @@ sub runContigStats{
 	#die;
 	#die "$CSfilesComplete";
 	return ("","",0) if ($CSfilesComplete);
+	if ($subprts =~ m/G/) {
+		my ($gtdbState, $gtdbWhy) = gtdb_markers_status("$assD/ContigStats/GTDBmg");
+		if ($gtdbState ne 'current') {
+			require_gtdb_marker_hmms(); # the job could not run without them
+			print "GTDB marker genes of $assD are extracted again: $gtdbWhy\n"
+				if ($gtdbState eq 'stale');
+		}
+	}
 	invalidate_sample_completion($path);
 	
 	print "Deferring Contig Stats until its assembly-group mapping is submitted\n"
@@ -11931,7 +11964,8 @@ sub genePredictions($ $ $ $ $) {
 	$prodigal_cmd .= ("$pprodigalBin -i $inputBac -o $tmpGene/genes$bacmark.gff -a $tmpGene/proteins.faa -d $tmpGene/genes.fna -f $output_format_prodigal -p meta -T $numThr \n");
 	$prodigal_cmd .= "sleep 1;cut -f1 -d \" \" $tmpGene/proteins.faa $gzCMD > $tmpGene/proteins$bacmark.shrtHD.faa$gzOut\n" ;
 	$prodigal_cmd .= "cut -f1 -d \" \" $tmpGene/genes.fna $gzCMD > $tmpGene/genes$bacmark.shrtHD.fna$gzOut\n" ;
-	$prodigal_cmd .= "cut -f1 $tmpGene/genes$bacmark.gff | sort | uniq -c | grep -v '#' |  awk -v OFS='\\t' {'print \$2, \$1'} $gzCMD > $tmpGene/genes$bacmark.per.ctg$gzOut\n";
+	# a GFF of only comment lines (no gene found) makes grep -v exit 1, which fails the job under pipefail
+	$prodigal_cmd .= "cut -f1 $tmpGene/genes$bacmark.gff | sort | uniq -c | { grep -v '#' || true; } |  awk -v OFS='\\t' {'print \$2, \$1'} $gzCMD > $tmpGene/genes$bacmark.per.ctg$gzOut\n";
 	$prodigal_cmd .= bgzfCmd($numThr)." $tmpGene/genes$bacmark.gff;\n" if ($gzOut eq ".gz");
 	$prodigal_cmd .= "rm -f $tmpGene/proteins.faa $tmpGene/genes.fna\n";	
 	#copy everything to the right place (for now, might have to change this later to take care of Eukarya)

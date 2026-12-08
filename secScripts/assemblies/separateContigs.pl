@@ -8,10 +8,12 @@ use strict;
 use Getopt::Long qw( GetOptions );
 use File::Path qw(make_path remove_tree);
 use File::Spec;
+use Fcntl qw(:flock);
 use Mods::GenoMetaAss qw(systemW is_integer reverse_complement_IUPAC gzipopen fileGZs fileGZe contig_stats_coverage_complete);
 use Mods::IO_Tamoc_progs qw(getProgPaths bgzfCmd bgzfFilesCmd);
 use Mods::phyloTools qw( getE100);
 use Mods::SampleCompletion qw(invalidate_sample_completion);
+use Mods::MarkerGenes qw(gtdb_markers_status fmg_markers_complete fmg_write_stone);
 
 
 sub readFasta;
@@ -40,6 +42,7 @@ GetOptions(
 	
 ) or die "Invalid separateContigs.pl options\n";
 die "Unexpected positional arguments: @ARGV\n" if @ARGV;
+$| = 1; #job logs show each step when it starts (e.g. waiting for the assembly lock)
 die "-inD, -assD, -subparts and -smplID are required\n"
 	unless length($inD) && length($assD) && length($subparts) && length($SmplNm);
 die "-threads must be a positive integer\n" unless $Nthreads > 0;
@@ -107,8 +110,9 @@ if ($genesGFF =~ m/\.gz$/){
 
 
 
-#figure out mapping names
-die "Mapping is not done yet (or not copied)\n" if (!-e "$inD/mapping/done.sto");
+#coverage (a) needs the reads mapped onto the assembly; the assembly-level parts do not
+#(-mapReadsOntoAssembly 0 still needs the marker genes)
+die "Mapping is not done yet (or not copied)\n" if ($subparts =~ m/a/ && !-e "$inD/mapping/done.sto");
 #my $SmplNm = `cat $inD/mapping/done.sto`;
 #$SmplNm =~ s/-smd.bam\n?//;
 #my $inBAM = $inD."mapping/$SmplNm-smd.bam";
@@ -139,6 +143,19 @@ if ($subparts =~ m/a/){
 }
 #print "$covSup\n";
 
+# The parts below write the assembly's shared ContigStats/. Several members of an
+# assembly group can run this script at the same time (reruns, consensus SNP calling),
+# so they take turns; each part checks under the lock whether it is already done.
+my $assemblyLock;
+if ($subparts =~ m/[gGFEk4s]/) {
+	my $lockF = "$outD/assemblyParts.lock";
+	open $assemblyLock, '>>', $lockF or die "Cannot open $lockF: $!\n";
+	unless (flock($assemblyLock, LOCK_EX | LOCK_NB)) {
+		print "Waiting for another ContigStats job that writes $outD\n";
+		flock($assemblyLock, LOCK_EX) or die "Cannot lock $lockF: $!\n";
+	}
+}
+
 ###############################   GC content  ###############################
 if ((!-e "$outD/scaff.GC.gz" || !-e "$outD/scaff.pergene.GC.gz"|| !-e "$outD/scaff.pergene.GC3.gz") && $subparts =~ m/g/){
 	if (-s "$outD/scaff.GC" && -s "$outD/scaff.pergene.GC" && -s "$outD/scaff.pergene.GC3"){
@@ -157,40 +174,51 @@ if ((!-e "$outD/scaff.GC.gz" || !-e "$outD/scaff.pergene.GC.gz"|| !-e "$outD/sca
 }
 ###############################   essential GTDB proteins  ###############################
 my $oDess = "$outD/ess100genes/";my $outDFMG = "$outD/FMG/"; my $outDGTDB = "$outD/GTDBmg/";
-if ($subparts =~ m/G/ && !-e "$outDGTDB/marker_genes_meta.tsv"){ #GTDB markers, Jogi
-	system("mkdir -p $outDGTDB $tmpD/extract_gtdb_mg_tmp/");
-	#$FMGd/extract_gtdb_mg.py
-	my $GTDBmgScr =  getProgPaths("GTDBmg_scr");
-	#python /hpc-home/hildebra/dev/python/extract_gtdb_mg/extract_gtdb_mg.py  --threads 4 --aa /hpc-home/hildebra/grp/data/projects/postDrama//AssmblGrp_s27/metag//genePred/proteins.shrtHD.faa --overwrite_tmp --tmp /nbi/local/ssd/50677730/MATAFILER//IN217/extract_gtdb_mg_tmp/ -o /hpc-home/hildebra/grp/data/projects/postDrama//AssmblGrp_s27/metag//ContigStats//GTDBmg// --list_only
-	$cmd = "$GTDBmgScr  --threads $Nthreads --aa $proteinsAA --nt $genesNT --overwrite_tmp --tmp $tmpD/extract_gtdb_mg_tmp/ --list_only -s --meta -o $outDGTDB/\n";
-	#$cmd .= "mv $outDGTDB/marker_genes.tsv $outDGTDB/GTDBids.txt\n";
-	print $cmd;
-	systemW $cmd;
-	die "GTDB marker extraction completed without producing $outDGTDB/marker_genes_meta.tsv\n"
-		unless -e "$outDGTDB/marker_genes_meta.tsv";
-} elsif ($subparts !~ m/G/) {
-	print "No GTDB core genes requested\n";
+if ($subparts =~ m/G/){ #GTDB bac120/ar53 markers
+	# complete only with the provenance stone of the current extractor and marker HMMs;
+	# tables of the former extract_gtdb_mg.py or of another GTDB release are made again
+	my ($state, $why) = gtdb_markers_status($outDGTDB);
+	if ($state eq 'current') {
+		print "GTDB marker genes already extracted: $why\n";
+	} else {
+		print "Extracting GTDB marker genes" . ($state eq 'stale' ? " again: $why" : "") . "\n";
+		remove_tree($outDGTDB) if -e $outDGTDB;
+		make_path($outDGTDB);
+		my $GTDBmgScr = getProgPaths("GTDBmg_scr");
+		$cmd = "$GTDBmgScr -threads $Nthreads -aa $proteinsAA -o $outDGTDB -tmp $tmpD\n";
+		print $cmd;
+		systemW $cmd;
+		($state, $why) = gtdb_markers_status($outDGTDB);
+		die "GTDB marker extraction did not complete in $outDGTDB: $why\n" unless $state eq 'current';
+	}
 } else {
-	print "GTDB MG already exists: $outDGTDB/marker_genes_meta.tsv\n";
+	print "No GTDB core genes requested\n";
 }
 
 
-#if ($subparts =~ m/eF/ && (!-e "$outDFMG/FMGids.txt" || !-e "$oDess/e100split.sto")){
 	###############################   fetchMG  ###############################
-if ( $subparts =~ m/F/  && !-e "$outDFMG/FMGids.txt"){
+if ( $subparts =~ m/F/ && !fmg_markers_complete($outDFMG)){
 	my $FMGd = getProgPaths("FMGdir");#"/g/bork5/hildebra/bin/fetchMG/";
 	my $FMGrwkScr = getProgPaths("FMGrwk_scr");
-	print "Searching for fetch MG core proteins in predicted genes..    ";
-		system("mkdir -p $outDFMG");
+	remove_tree($outDFMG) if -e $outDFMG;
+	make_path($outDFMG);
+	if (!fastaHasSequence($proteinsAA)) {
+		# no predicted proteins, so no marker genes: an empty table is the result
+		print "No predicted proteins in $proteinsAA: empty FetchMG table\n";
+		open my $emptyFMG, '>', "$outDFMG/FMGids.txt" or die "Cannot write $outDFMG/FMGids.txt: $!\n";
+		close $emptyFMG;
+	} else {
+		print "Searching for fetch MG core proteins in predicted genes..    ";
 		$cmd = "perl $FMGd/fetchMG.pl -m extraction -o $outDFMG -l $FMGd/lib -t $Nthreads -d $genesNT $proteinsAA"; # -x $FMGd/bin  -b $FMGd/lib/MG_BitScoreCutoffs.uncalibrated.txt
 		$cmd .= "; $FMGrwkScr $outDFMG";
-		if ( !-s "$outDFMG/COG0012.faa" && !-s "$outDFMG/COG0016.faa"){
-			systemW $cmd;
-		}
+		systemW $cmd;
 		system "rm  -rf $assD/genePred/*.cidx $outDFMG/COG0* $outDFMG/temp $outDFMG/hmmResults";
-		die "fetchMG completed without producing $outDFMG/FMGids.txt\n"
-			unless -e "$outDFMG/FMGids.txt";
-} elsif ($subparts !~ m/F/) {#(!-e "$outDFMG/FMGids.txt") {
+	}
+	die "fetchMG completed without producing $outDFMG/FMGids.txt\n"
+		unless -e "$outDFMG/FMGids.txt";
+	# an assembly without marker genes leaves FMGids.txt empty: the stone marks it complete
+	fmg_write_stone($outDFMG);
+} elsif ($subparts !~ m/F/) {
 	print "No FetchMG essential proteins requested\n";
 } else {
 	print "FetchMG essential proteins already exists: $outDFMG/FMGids.txt\n";
@@ -238,16 +266,30 @@ sleep(1);
 if ($subparts =~ m/s/ && (!-e "$outD/microsat.txt" || !-s "$outD/microsat.txt")){
 	findMicrSat($inScaffs,"$outD/microsat.txt");
 }
+close($assemblyLock) if ($assemblyLock);
 
 remove_tree($tmpD);
 
 print "all done\n";
 exit(0);
 
+sub fastaHasSequence {
+	my ($fasta) = @_;
+	return 0 unless -s $fasta;
+	my ($fh) = gzipopen($fasta, "protein FASTA", 1, 0);
+	my $found = 0;
+	while (my $line = <$fh>) {
+		if ($line =~ /^>/) { $found = 1; last; }
+	}
+	close $fh;
+	return $found;
+}
+
 sub findMicrSat{
 	my ($scaffs,$rep) = @_;
 	my $mrepsB = getProgPaths("mreps");#"/g/bork3/home/hildebra/bin/mreps/./mreps";
-	my $cmd = "$mrepsB -fasta -minperiod 2 -maxperiod 13 -maxsize 200 $scaffs > $rep\n";
+	#through a temporary file: an interrupted search must not leave a partial table
+	my $cmd = "$mrepsB -fasta -minperiod 2 -maxperiod 13 -maxsize 200 $scaffs > $rep.tmp.$$ && mv $rep.tmp.$$ $rep\n";
 	#die $cmd;
 	print "Searching for microsattelites..";
 	systemW $cmd;

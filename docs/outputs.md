@@ -159,7 +159,12 @@ Common files include:
 | `Coverage.median.percontig` | Median per-base coverage per contig. |
 | `Coverage.window` | Coverage in windows across contigs. |
 | `GeneStats.txt` | Summary statistics for predicted genes. |
-| `FMG` | Forty universal marker genes used in several MATAFILER routines. |
+| `FMG` | Forty universal marker genes used in several MATAFILER routines (fetchMG): `FMGids.txt` (protein and COG) and the stone `FMG.sto`. |
+| `GTDBmg` | GTDB bac120/ar53 marker genes: `marker_genes_meta.tsv` (protein, marker, `BAC`/`AR`/`BOTH`, e-value, bitscore; the best Pfam and the best TIGRFAM marker of each protein) and the stone `marker_genes.sto` (extractor version, GTDB release, model fingerprint). See [Configuration](configuration.md#gtdb-marker-hmms). |
+
+`FMG/`, `GTDBmg/`, the GC and k-mer files and `microsat.txt` belong to the assembly and sit in the
+assembly's `ContigStats/` (for a co-assembly, in `AssmblGrp_<group>/metag/ContigStats/`). An empty
+marker table with its stone is a finished result: the assembly has no such marker genes.
 | `ess100genes` | Essential marker-gene set. |
 | `scaff.GC.gz`, `scaff.pergene.GC3.gz` | GC and codon-position GC statistics. |
 | `scaff.4mer.gz`, `scaff.pergene.4mer.gz` | k-mer composition statistics. |

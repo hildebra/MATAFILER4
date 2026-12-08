@@ -140,6 +140,16 @@ sub checkDatabaseVersions{
 		my ($st,$msg) = MF4DBVersions::check($tool,$ver,$db);
 		print "   " . ($st == 1 ? "WARNING: " : "") . "$msg\n";
 	}
+	# every assembly gets its GTDB marker genes (ContigStats G) from these HMMs
+	require Mods::MarkerGenes;
+	my $markerHMMs = Mods::MarkerGenes::current_gtdb_marker_hmms();
+	if ($markerHMMs->{error}){
+		print "   WARNING: GTDB marker HMMs: $markerHMMs->{error}. Runs with an assembly stop until they are installed.\n"
+			. Mods::MarkerGenes::gtdb_marker_install_hint();
+	} else {
+		print "   GTDB marker HMMs: " . scalar(keys %{$markerHMMs->{files}}) . " models in $markerHMMs->{root} ($markerHMMs->{source}"
+			. ($markerHMMs->{release} ? ", $markerHMMs->{release}" : "") . ")\n";
+	}
 }
 
 sub checkMFFInstall{
