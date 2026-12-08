@@ -60,18 +60,21 @@ GTDB_cutoff	[MFLRDir]/data/GTDBcutoffs.txt
 
 ## Databases: note that these will be mostly copied to scratch dir, but since indexes are created calc to have at least twice the HD space available for these
 ##most databases are only required for direct mapping and/or gene catalog assignments ##
-FOAMhmm_DB	[DBDir]/Funct/FOAM/FOAM-hmm_rel1.hmm
+## installer.sh installs FOAMhmm_DB (KOfam), ABresHMM_DB (AMRFinderPlus), CAZy_path_DB (dbCAN), ABRcard_path_DB (CARD),
+## ACL_path_DB (mobileOG-db), TCDB_path_DB and VirDB_path_DB (VFDB) with helpers/install/funcDBs.pl, into folders
+## named by database version (funcDBs.pl table). KEGG_path_DB is licensed and is not downloaded.
+FOAMhmm_DB	[DBDir]/Funct/KOfam/2026-10-01/kofam.hmm	#geneCat.pl -mode KOfam; ko_list next to it
 eggNOG_DB	[DBDir]/Funct/eggNOG10/eggnog4.proteins.all.fa
-ABresHMM_DB	[DBDir]/Funct/ABR_FORS/Resfams.hmm
+ABresHMM_DB	[DBDir]/Funct/AMRFinderPlus/2026-10-29.1/AMR.LIB	#geneCat.pl -mode AMRFinder; AMR.LIB.anno.tsv next to it
 eggNOG40_path_DB	[DBDir]/Funct/eggNOG10/
 eggNOGm_path_DB	[DBDir]/Funct/eggNOGmapper/v3.0/
 Moh_path_DB	[DBDir]/Funct/MohFuncts/
 test_DB	[DBDir]/Funct/MohFuncts/
-CAZy_path_DB	[DBDir]/Funct/CAZy/
+CAZy_path_DB	[DBDir]/Funct/CAZy/dbCAN_08052026/
 ABRfors_path_DB	[DBDir]/Funct/ABR_FORS/
-ABRcard_path_DB	[DBDir]/Funct/ABR_Card/
+ABRcard_path_DB	[DBDir]/Funct/CARD/4.0.2/
 KEGG_path_DB	[DBDir]/Funct/KEGG/
-ACL_path_DB	[DBDir]/Funct/Aclame/
+ACL_path_DB	[DBDir]/Funct/mobileOG/beatrix-1.6/
 TCDB_path_DB	[DBDir]/Funct/TCDB/
 PATRIC_VIR_path_DB	[DBDir]/Funct/PATRIC/VirFac_KF/
 ABprod_path_DB	[DBDir]/Funct/ABprod_v1/

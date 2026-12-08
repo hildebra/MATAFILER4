@@ -258,11 +258,12 @@ MATAFILER can summarize functional annotations from several databases. Common pr
 |---|---|
 | `KGM` or `KEGG` | KEGG orthologs or modules |
 | `NOG` | eggNOG |
-| `CZy` | CAZy carbohydrate-active enzymes |
-| `ABR` / `ABRc` | Antibiotic resistance annotations |
+| `CZy` | CAZy carbohydrate-active enzymes (dbCAN's CAZyDB). Levels: L0 CAZy families (`,` between the families of a multi-domain protein), L1 dbCAN substrates |
+| `ABR` / `ABRc` | Antibiotic resistance annotations (`ABRc`: CARD protein homolog models) |
+| `ACL` | mobile genetic elements (mobileOG-db). Levels: L0 mobileOG ID, L1 major category |
 | `TCDB` | Transporter Classification Database |
 | `VFA` / `VFB` | VFDB virulence factors: set A (core, experimentally verified) and set B (full dataset). Levels: L0 gene_VFID, L1 virulence factor, L2 VF category |
-| `PAB`, `PTV`, `ACL`, `MOH` | Other optional functional databases, depending on installation and flags |
+| `PAB`, `PTV`, `MOH` | Other optional functional databases, depending on installation and flags |
 
 For hierarchical databases, MATAFILER writes one matrix per level, for example:
 
@@ -286,9 +287,23 @@ NOG.L1.txt
 | `VFAL2.txt` / `VFBL2.txt` | Abundance per VF category (e.g. `VFC0086_Effector_delivery_system`). |
 | `DIAass_VFA.srt.gzgeneAss.gz` / `DIAass_VFB.srt.gzgeneAss.gz` | Gene-to-VF assignments (`gene<TAB>L0<TAB>L1<TAB>L2`). |
 
-**Database setup:** put `VFDB_setA_pro.fas` and `VFDB_setB_pro.fas` from the [VFDB download page](http://www.mgc.ac.cn/VFs/download.htm) (unzipped) into `VirDB_path_DB` (default `[DBDir]/Funct/VIRDB/`). Both files are needed even if only one set is used. On first use MATAFILER builds the diamond index and the `.length` file. `secScripts/functions/prepVFDB.pl` builds `VF.tab`, the table mapping each VFDB protein to its gene, virulence factor and VF category. Both the gene catalogue and read-based profiling (`-DiaDBs VFA`) build it, and rebuild it when a VFDB FASTA is newer or the table has the old column layout.
+**Database setup:** `helpers/install/installer.sh` downloads `VFDB_setA_pro.fas` and `VFDB_setB_pro.fas` into `VirDB_path_DB` (default `[DBDir]/Funct/VIRDB/`) and builds their diamond indexes, `.length` files and `VF.tab` (see [Functional annotation databases](install.md#functional-annotation-databases); if the VFDB server answers with a browser check, put the two `.fas.gz` files from the [VFDB download page](https://www.mgc.ac.cn/VFs/download.htm) there and rerun the installer). Both files are needed even if only one set is used. `secScripts/functions/prepVFDB.pl` builds `VF.tab`, the table mapping each VFDB protein to its gene, virulence factor and VF category. Both the gene catalogue and read-based profiling (`-DiaDBs VFA`) build it, and rebuild it when a VFDB FASTA is newer or the table has the old column layout.
 
 **Cutoffs:** set A is a subset of set B, so `VFA` is the conservative profile and `VFB` the more sensitive one. Both use the same, stricter cutoffs: identity ≥ 60 %, e-value ≤ 1e-10, bit score ≥ 60 and alignment ≥ 50 aa. The hit must also cover either ≥ 70 % of the VFDB protein or ≥ 80 % of the catalog protein. The cutoffs are set in `%funcDBcutoffs` in `secScripts/geneCat.pl`. A VFDB hit shows homology to a known virulence factor, not that the organism is pathogenic.
+
+### HMM annotations: KOfam and AMRFinderPlus
+
+`geneCat.pl -mode KOfam -GCd <gene_catalog>` and `geneCat.pl -mode AMRFinder -GCd <gene_catalog>` (the former mode names `FOAM` and `ABR` are aliases) search the catalogue proteins with hmmsearch and write to `<gene_catalog>/`:
+
+| File | Meaning |
+|---|---|
+| `KOfam.assign.txt` | gene → KO. A hit counts when it reaches its KO's threshold in KOfam's `ko_list` (full-sequence or domain score, as KofamScan); the best hit is the one highest relative to its threshold. |
+| `KOfam.matL0.txt` | KO abundance matrix (gene abundances summed per KO). |
+| `AMRFinder.models.txt` | gene → AMRFinderPlus HMM (accession) of the best hit; hmmsearch runs with the models' trusted cutoffs (`--cut_tc`), as AMRFinderPlus does. |
+| `AMRFinder.assign.txt` | gene → `family;subclass;class;subtype` of that model (a `/` between drug classes becomes `,`). Genes whose model AMRFinderPlus does not report are left out. |
+| `AMRFinder.matL0.txt` – `AMRFinder.matL3.txt` | abundance per family (L0), subclass, class and subtype (L3). |
+
+The databases (`FOAMhmm_DB`, `ABresHMM_DB`) are installed by the installer; the former FOAM and Resfams libraries are no longer read. The HMM search finds AMR gene families only; point mutations need AMRFinderPlus itself.
 
 ### KEGG and module outputs
 

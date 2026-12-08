@@ -65,7 +65,8 @@ sub clusterSingleStep;
 
 #declared here (not next to the changelog) so -help can report it without
 #running the main body; the changelog entry for it is further down this file
-our $version = 0.73; #0.73: -SNPcaller CL3 (Clair3) is accepted; Kraken 1 leftovers removed from krakenTax
+our $version = 0.74; #0.74: -mode KOfam (alias FOAM) and -mode AMRFinder (alias ABR) replace FOAM and Resfams; ACL is mobileOG-db, CZy dbCAN's CAZyDB
+#0.73: -SNPcaller CL3 (Clair3) is accepted; Kraken 1 leftovers removed from krakenTax
 #0.72: compressed outputs are BGZF (bgzip)
 #0.71: forwards -funcTables/-funcTablesModules and the FuncAssign checkpoint to MGS.pl for per-MAG function tables (yoke)
 #0.70: -binSpeciesMG defaults to the binner found in the assemblies' Binning/ folders (MGS output in Bin_<binner>/)
@@ -673,9 +674,9 @@ my $NodeTmpDir = getProgPaths("nodeTmpDir",0);
 #die "$extre100Scr\n";
 #my $thisDir = "/g/bork3/home/hildebra/dev/Perl/reAssemble2Spec/";
 
-#databases
-my $FOAMhmm = getProgPaths("FOAMhmm_DB");#"/g/bork3/home/hildebra/DB/FUNCT/FOAM/FOAM-hmm_rel1.hmm";
-my $ABresHMM = getProgPaths("ABresHMM_DB");#"/g/bork/forslund/morehmms/Resfams.hmm";
+#databases (installer.sh prepares both with helpers/install/funcDBs.pl)
+my $FOAMhmm = getProgPaths("FOAMhmm_DB");#KOfam: kofam.hmm, with KOfam's ko_list next to it
+my $ABresHMM = getProgPaths("ABresHMM_DB");#AMRFinderPlus: AMR.LIB, with AMR.LIB.anno.tsv next to it
 
 #constant path to important files in metagenomic assemblies
 my $path2nt = "/genePred/genes.shrtHD.fna";
@@ -747,7 +748,7 @@ GetOptions(
 	"glbTmp=s" => \$GLBtmp, #global tmp dir, same as -tmp usually
 	"map=s" => \$mapF, #mapping file, can be a combination of several .map files to combine different datasets (e.g. -map file1.map,f2.map)
 #run modes
-	"m|mode=s" => \$mode, #possible modes: mergeCLs CANOPY specI kraken kaiju FMG_extr FOAM ABR FuncAssign protExtract ntMatchGC geneCat subprepSmpls
+	"m|mode=s" => \$mode, #possible modes: mergeCLs CANOPY specI kraken kaiju FMG_extr KOfam (alias FOAM) AMRFinder (alias ABR) FuncAssign protExtract ntMatchGC geneCat subprepSmpls
 #cluster options
 	"clusterID=i" => \$cdhID, #identity at which to cluster gene catalog, default: 0.95
 	"clusterCov=f" => \$clusterCov, #minimum fraction of the shorter gene that must be covered by its alignment to the cluster representative (mmseqs2 --cov-mode 1); fragments inside a longer gene still join it. 0 disables the coverage filter. Default: 0.9
@@ -1028,8 +1029,10 @@ if ($mode eq "mergeCLs"){
 	die "deprecated, use helpers/extrAllE100GC.pl\n";
 	writeMG_COGs($GCdir);
 	exit(0);
-} elsif($mode eq "FOAM" || $mode eq "ABR"){ #FOAM functional assignment
-	FOAMassign($GCdir,"$tmpDir/FOAM_"._gcTmpTag()."/",$mode);
+} elsif($mode =~ /^(?:KOfam|FOAM|AMRFinder|ABR)$/){ #HMM-based functional assignment: KOfam, AMRFinderPlus
+	#FOAM and Resfams were replaced by KOfam and AMRFinderPlus; the old mode names are aliases
+	my $DB = ($mode eq "FOAM" || $mode eq "KOfam") ? "KOfam" : "AMRFinder";
+	FOAMassign($GCdir,"$tmpDir/${DB}_"._gcTmpTag()."/",$DB);
 	exit(0);
 } elsif($mode eq "FuncAssign"){ #eggNOG/KEGG/CAZy functional assignment
 	$QSBoptHR->{doSubmit} = 1;
@@ -3382,34 +3385,69 @@ sub geneCatFunc{
 }
 
 
+#the files of an HMM database that FOAMassign reads: the HMM library (config key) and the table next to it
+sub hmmAnnotationFiles{
+	my ($DB) = @_;
+	my ($hmm, $key, $table) = $DB eq "KOfam" ? ($FOAMhmm, "FOAMhmm_DB", "ko_list") : ($ABresHMM, "ABresHMM_DB", "AMR.LIB.anno.tsv");
+	$table = dirname($hmm)."/$table";
+	for my $need ($hmm, $table){
+		die "$DB annotation needs $need ($key in the MATAFILER config names the HMM library). "
+			. "helpers/install/installer.sh installs the $DB database (helpers/install/funcDBs.pl)\n" unless (-s $need);
+	}
+	return ($hmm, $table);
+}
+
+#the lowest threshold of KOfam's ko_list: hmmsearch reports no hit below it (-T), so no KO loses a hit that reaches its own
+sub kofamMinThreshold{
+	my ($koList) = @_;
+	my $min;
+	open my $in, '<', $koList or die "Cannot read $koList: $!\n";
+	while (my $line = <$in>){
+		my (undef, $thr, $type) = split /\t/, $line;
+		next unless (defined($type) && $thr =~ /^\d+(?:\.\d+)?$/ && $thr > 0);
+		$min = $thr if (!defined($min) || $thr < $min);
+	}
+	close $in;
+	die "No KO with a threshold in $koList\n" unless (defined($min));
+	return $min;
+}
+
+#KOfam (-mode KOfam, alias FOAM) and AMRFinderPlus (-mode AMRFinder, alias ABR): hmmsearch over the protein
+#catalogue, best hit per gene, gene x annotation matrix (<DB>.mat). KOfam keeps a hit that reaches the
+#threshold of its KO in ko_list (as KofamScan); AMRFinderPlus searches with the models' trusted cutoffs
+#(--cut_tc, as AMRFinderPlus) and annotates each model's hits with family;subclass;class;subtype of
+#AMR.LIB.anno.tsv; models that AMRFinderPlus does not report leave their genes unannotated.
 sub FOAMassign{
 	my ($GCd,$tmpD, $DB) = @_;
 	my $query = "$GCd/compl.incompl.$cdhID.prot.faa";
 	die "Cannot find protein catalog $query\n" unless -s $query;
+	my ($hmmLib, $table) = hmmAnnotationFiles($DB);
 	my $fastaSplits=10;
-	my $splitDir = "$GLBtmp/${DB}split_"._gcTmpTag()."/"; #per mode: FOAM and ABR may be queued at the same time
+	my $splitDir = "$GLBtmp/${DB}split_"._gcTmpTag()."/"; #per mode: KOfam and AMRFinder may be queued at the same time
 	my $ar = splitFastas($query,$fastaSplits,$splitDir);
 	my @subFls = @{$ar};
 	my @jdeps; my @allFiles;
-	my $N = 20;my $jdep=""; my $colSel = 4;
+	my $N = 20;my $jdep="";
 	my $QSB = _qsbCopy($QSBoptHR); #local copy of the submission options
 	$QSB->{tmpSpace} = "150G"; #tmp space required by the hmmsearch jobs
+	my $minThr = $DB eq "KOfam" ? kofamMinThreshold($table) : 0;
 
 	for (my $i =0 ; $i< @subFls;$i++){
 		my $tmpOut = "$tmpD/$DB.hmm.dom.$i";
 		my $outF = "$GCd/assig.$DB.$i";
 		my $cmd = "$mkdirBin -p $tmpD\n";
-		if ($DB eq "FOAM"){
-			$cmd .= "$hmmBin3 --cpu $N -E 1e-05 --noali --domtblout $tmpOut $FOAMhmm $subFls[$i] > /dev/null\n";
-			
-		} elsif ($DB eq "ABR") {
-			#--tblout=<output tab-separated file>
-			$cmd .= "$hmmBin3 --cpu $N --domtblout $tmpOut --cut_ga $ABresHMM $subFls[$i] > /dev/null\n";
-			$colSel = 5;#select gene name
+		my $modelCol = '$4'; #KOfam: the profile name is the KO
+		if ($DB eq "KOfam"){
+			$cmd .= "$hmmBin3 --cpu $N -T $minThr --noali --domtblout $tmpOut $hmmLib $subFls[$i] > /dev/null\n";
+			$cmd .= "$hmmBestHitScr -k $table $tmpOut > $tmpOut.BH\n";
+		} else {
+			$cmd .= "$hmmBin3 --cpu $N --cut_tc --noali --domtblout $tmpOut $hmmLib $subFls[$i] > /dev/null\n";
+			#every reported hit passed its model's cutoffs: the best is the one with the highest full-sequence score
+			$cmd .= "$hmmBestHitScr -c 8 -s 0 $tmpOut > $tmpOut.BH\n";
+			$modelCol = '($5 == "-" ? $4 : $5)'; #AMR.LIB.anno.tsv names a model by its accession, else by its name
 		}
 		#best hit per gene (the helper does not need sorted input)
-		$cmd .= "$hmmBestHitScr $tmpOut > $tmpOut.BH\n";
-		$cmd .= "$awkBin '{printf (\"%s\\t%s\\n\", \$1,\$$colSel)}' $tmpOut.BH | LC_ALL=C $sortBin > $outF.tmp\n$mvBin $outF.tmp $outF\n";
+		$cmd .= "$awkBin '{printf (\"%s\\t%s\\n\", \$1, $modelCol)}' $tmpOut.BH | LC_ALL=C $sortBin > $outF.tmp\n$mvBin $outF.tmp $outF\n";
 		$cmd .= "$rmBin -f -r $tmpOut*\n"; #the catalog chunks are removed by the collect job
 		my $jobName = "$DB"."_$i";
 		#die $cmd."\n";
@@ -3420,7 +3458,16 @@ sub FOAMassign{
 	}
 	#last job that converges all
 	my $assigns = "$GCd/$DB.assign.txt";
-	my $cmd= "$catBin ".join(" ",@allFiles). " > $assigns.tmp\n$mvBin $assigns.tmp $assigns\n";
+	my $cmd = "";
+	if ($DB eq "KOfam"){
+		$cmd .= "$catBin ".join(" ",@allFiles). " > $assigns.tmp\n$mvBin $assigns.tmp $assigns\n";
+	} else {
+		#gene -> model (AMRFinder.models.txt), then gene -> family;subclass;class;subtype of the reported models
+		my $models = "$GCd/$DB.models.txt";
+		$cmd .= "$catBin ".join(" ",@allFiles). " > $models.tmp\n$mvBin $models.tmp $models\n";
+		$cmd .= "$awkBin -F'\\t' 'NR==FNR { if (\$1 !~ /^#/ && \$2 != \"\") anno[\$1] = \$2; next } (\$2 in anno) { print \$1 \"\\t\" anno[\$2] }' $table $models > $assigns.tmp\n";
+		$cmd .= "$mvBin $assigns.tmp $assigns\n";
+	}
 	$cmd .= "$rmBin -f ".join(" ",@allFiles) . "\n";
 	$cmd .= "$rmBin -rf $splitDir\n";
 	#tr [:blank:] \\t

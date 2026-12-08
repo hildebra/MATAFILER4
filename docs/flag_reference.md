@@ -11,8 +11,8 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.5.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
-| `geneCat.pl` | `0.73` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
+| `MATAF4.pl` | `4.6.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `geneCat.pl` | `0.74` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.60` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.69` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
 | `strain_within_2.2.pl` | `0.50` | Within-MGS tree postprocessing, strain statistics and optional population-genetic analysis. |
@@ -359,7 +359,7 @@ Gene-catalog construction and downstream gene-catalog annotation/MGS orchestrati
 - `protExtract` — extract representative proteins; needs `-map` or a stored map.
 - `FuncAssign` — functional annotation via `-functDB` and `-functAligner`.
 - `FuncEMAP` — eggNOG-mapper annotation.
-- `FOAM`, `ABR` — HMM-based FOAM and antibiotic-resistance annotation.
+- `KOfam` (alias `FOAM`), `AMRFinder` (alias `ABR`) — HMM annotation of the catalogue proteins with KOfam (KO thresholds of `ko_list`) or the AMRFinderPlus HMMs (trusted cutoffs); writes `<DB>.assign.txt` and `<DB>.mat*` in `-GCd`.
 - `kraken`, `kaiju`, `specI` — taxonomic annotation of catalog genes.
 - `FMG_extr` — extract the marker genes into a separate folder.
 - `CANOPY` — canopy clustering of the gene abundance matrix.

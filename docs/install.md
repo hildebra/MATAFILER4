@@ -113,7 +113,7 @@ and `metaMDBG`. The installer reports such environments but never removes them, 
 belong to something else. Remove them yourself if MG-TK created them, e.g.
 `micromamba env remove -n Rbase`.
 
-To force a fresh CheckM2 and MetaPhlAn database download:
+To force a fresh download of the CheckM2, MetaPhlAn, sylph and functional databases:
 
 ```bash
 bash helpers/install/installer.sh --refresh-databases
@@ -298,6 +298,52 @@ exists and is otherwise left to you, with a warning. An interrupted download sta
 taxonomy, whereas GTDB-Tk 2.6 classifies MAGs with R226 (see the
 [profiling tutorial](profiling_tutorial.md#2-link-the-databases-in-config_db)).
 
+### Functional annotation databases
+
+The installer then installs the seven functional databases of the gene catalogue
+(`geneCat.pl -functDB`, `-mode KOfam`, `-mode AMRFinder`) and of read-based profiling
+(`MATAF4.pl -DiaDBs`) with `helpers/install/funcDBs.pl`. Each goes into a folder named after
+its version, below `[DBDir]/Funct/`, which is where `Mods/config_DBs.txt` points the config key:
+
+| Database | Config key | Default folder below `[DBDir]/Funct/` | Size | Licence |
+|---|---|---|---|---|
+| KOfam 2026-10-01 | `FOAMhmm_DB` (the file `kofam.hmm`) | `KOfam/2026-10-01/` | 1.5 GB download, about 7 GB installed | KEGG licence terms apply to the KO definitions (commercial use needs a licence) |
+| AMRFinderPlus HMMs 2026-10-29.1 | `ABresHMM_DB` (the file `AMR.LIB`) | `AMRFinderPlus/2026-10-29.1/` | 110 MB | public domain (NCBI) |
+| mobileOG-db beatrix-1.6 | `ACL_path_DB` | `mobileOG/beatrix-1.6/` | 440 MB download, 0.8 GB installed | GPL-3.0 |
+| CARD 4.0.2 | `ABRcard_path_DB` | `CARD/4.0.2/` | 5 MB download, 10 MB installed | free for academic use; commercial use needs a licence from McMaster University |
+| VFDB (current release) | `VirDB_path_DB` | `VIRDB/` | 10 MB download, 40 MB installed | free to use, cite VFDB |
+| TCDB (current release) | `TCDB_path_DB` | `TCDB/` | 14 MB download, 40 MB installed | CC BY-SA 3.0 |
+| CAZy, as redistributed by dbCAN (08 May 2026) | `CAZy_path_DB` | `CAZy/dbCAN_08052026/` | 2.5 GB download, about 5.5 GB installed | cite CAZy and dbCAN |
+
+The installer prints each database's licence note as it installs it. `funcDBs.pl` writes
+exactly the files the pipeline reads (KOfam's `kofam.hmm` and `ko_list`, AMRFinderPlus'
+`AMR.LIB` and `AMR.LIB.anno.tsv`, `mobileOG-db.faa`, `card.parsed.f11.faa` and its `.tab.map`,
+`VFDB_setA_pro.fas`/`VFDB_setB_pro.fas` and `VF.tab`, `tcdb.faa` and `TCDBhir.txt`, `CAZyDB.fa`
+and `cazy_substrate_info.txt`) and builds the DIAMOND index and length table of each protein
+FASTA, so `DBDir` need not be writable for the users of a shared installation. A database whose
+files are complete is not downloaded again. A database whose key is set to nothing in
+`config.txt` is skipped, and so is one whose key names a file of another database (for example
+the former FOAM library `FOAM-hmm_rel1.hmm` in `FOAMhmm_DB`), with a warning: the installer
+never writes into the folder of an older database. To use the new databases, remove such a
+key from `config.txt` (the default then applies) and run the installer again. A failed
+download only warns; the other databases are still installed.
+
+The VFDB server sometimes answers scripts with a browser check instead of the file. Then
+download `VFDB_setA_pro.fas.gz` and `VFDB_setB_pro.fas.gz` from the
+[VFDB download page](https://www.mgc.ac.cn/VFs/download.htm) with a browser, put them into
+the VFDB folder and run the installer again: a source file that is already there under its
+download name is used. The same works for every other source file of the table above.
+
+The commands behind the installer step:
+
+```bash
+perl helpers/install/funcDBs.pl table                          # id, name, key, version, folder, size, licence
+perl helpers/install/funcDBs.pl install cazy /path/to/DBs/Funct/CAZy/dbCAN_08052026 --threads 16
+perl helpers/install/funcDBs.pl complete cazy /path/to/DBs/Funct/CAZy/dbCAN_08052026 && echo complete
+```
+
+KEGG (`KEGG_path_DB`, `-functDB KGM`) is licensed and is not downloaded.
+
 ### Database versions and a shared database directory
 
 mOTUs, CheckM2 and GTDB-Tk each need a database that matches their version, and the tool
@@ -331,8 +377,9 @@ that needs another database version adds a folder next to it.
 
 - The installer and `get_gtdb.pl` make what they download readable for all users
   (`chmod -R a+rX`). The downloading user needs write access to the shared directory.
-- A database already present is used as it is (MetaPhlAn index, mOTUs, Hostile, CheckM2, sylph),
-  also when its version marker belongs to another user and cannot be updated.
+- A database already present is used as it is (MetaPhlAn index, mOTUs, Hostile, CheckM2, sylph,
+  the functional databases), also when its version marker belongs to another user and cannot
+  be updated.
 - The installer checks that `motus2_DB`, `checkm2DB` and `GTDBtk_DB` fit the installed mOTUs,
   CheckM2 and GTDB-Tk, and never downloads a database into a folder named for another version;
   `get_gtdb.pl configure` checks the GTDB-Tk in `MF4gtdbtk`, and `MATAF4.pl -checkInstall`

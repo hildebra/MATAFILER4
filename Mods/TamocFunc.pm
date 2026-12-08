@@ -526,12 +526,12 @@ sub getSpecificDBpaths($ $){
 	if ($curDB eq "NOG"){$DBpath = getProgPaths("eggNOG40_path_DB",0);	$refDB = "eggnog4.proteins.all.fa"; $shrtDB = $curDB;}
 	elsif ($curDB eq "MOH"){$DBpath = getProgPaths("Moh_path_DB"); $refDB = "Extra_functions.faa";$shrtDB = $curDB;}
 	elsif ($curDB eq "MOH2"){$DBpath = getProgPaths("Moh_path_DB"); $refDB = "Nitrogen_cycl_genes.faa";$shrtDB = $curDB;}
-	elsif ($curDB eq "CZy"){$DBpath = getProgPaths("CAZy_path_DB"); $refDB = "Cazys_2019.fasta";$shrtDB = $curDB;}
+	elsif ($curDB eq "CZy"){$DBpath = getProgPaths("CAZy_path_DB"); $refDB = "CAZyDB.fa";$shrtDB = $curDB;} #dbCAN's CAZyDB, prepared by helpers/install/funcDBs.pl
 	elsif ($curDB eq "ABR"){$DBpath = getProgPaths("ABRfors_path_DB"); $refDB = "ardb_and_reforghits.fa";$shrtDB = $curDB;}
 	elsif ($curDB eq "ABRc"){$DBpath = getProgPaths("ABRcard_path_DB"); $refDB = "card.parsed.f11.faa";$shrtDB = $curDB; }
 	elsif ($curDB eq "KGE"){$DBpath = getProgPaths("KEGG_path_DB"); $refDB = "genus_eukaryotes.pep";$shrtDB = $curDB; }
 	elsif ($curDB eq "KGB"){$DBpath = getProgPaths("KEGG_path_DB"); $refDB = "species_prokaryotes.pep";$shrtDB = $curDB; }
-	elsif ($curDB eq "ACL"){$DBpath = getProgPaths("ACL_path_DB");$refDB = "aclame_proteins_all_0.4.fasta";$shrtDB = $curDB; }
+	elsif ($curDB eq "ACL"){$DBpath = getProgPaths("ACL_path_DB");$refDB = "mobileOG-db.faa";$shrtDB = $curDB; } #mobileOG-db (replaced ACLAME), prepared by helpers/install/funcDBs.pl
 	elsif ($curDB eq "KGM"){$DBpath = getProgPaths("KEGG_path_DB"); $refDB = "euk_pro.pep";$shrtDB = $curDB; }
 	elsif ($curDB eq "TCDB"){$DBpath = getProgPaths("TCDB_path_DB"); $refDB = "tcdb.faa";$shrtDB = $curDB; }
 	elsif ($curDB eq "PTV"){$DBpath = getProgPaths("PATRIC_VIR_path_DB"); $refDB = "PATRIC_VF.faa";$shrtDB = $curDB; }

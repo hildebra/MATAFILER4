@@ -196,13 +196,13 @@ Select one to six aliases with `-DiaDBs`. Each alias resolves to the following
 | `NOG` | `eggNOG40_path_DB` | `eggnog4.proteins.all.fa` |
 | `MOH` | `Moh_path_DB` | `Extra_functions.faa` |
 | `MOH2` | `Moh_path_DB` | `Nitrogen_cycl_genes.faa` |
-| `CZy` | `CAZy_path_DB` | `Cazys_2019.fasta` |
+| `CZy` | `CAZy_path_DB` | `CAZyDB.fa` (dbCAN) |
 | `ABR` | `ABRfors_path_DB` | `ardb_and_reforghits.fa` |
 | `ABRc` | `ABRcard_path_DB` | `card.parsed.f11.faa` |
 | `KGE` | `KEGG_path_DB` | `genus_eukaryotes.pep` |
 | `KGB` | `KEGG_path_DB` | `species_prokaryotes.pep` |
 | `KGM` | `KEGG_path_DB` | `euk_pro.pep` |
-| `ACL` | `ACL_path_DB` | `aclame_proteins_all_0.4.fasta` |
+| `ACL` | `ACL_path_DB` | `mobileOG-db.faa` (mobileOG-db) |
 | `TCDB` | `TCDB_path_DB` | `tcdb.faa` |
 | `PTV` | `PATRIC_VIR_path_DB` | `PATRIC_VF.faa` |
 | `PAB` | `ABprod_path_DB` | `dedup_best_prod_predictions.faa` |
@@ -211,20 +211,29 @@ Select one to six aliases with `-DiaDBs`. Each alias resolves to the following
 | `URacc` | `URE_path_DB` | `urease_accessory_gtdb_proteins.faa` |
 | `AMI` | `URE_path_DB` | `amidohydrolase_gtdb_proteins.faa` |
 
+`helpers/install/installer.sh` installs `CZy` (CAZy as redistributed by dbCAN), `ABRc`
+(CARD), `ACL` (mobileOG-db, which replaced ACLAME), `TCDB` and `VDB`/`VFA`/`VFB` (VFDB), with
+their sidecar files and DIAMOND indexes, into the folders the default keys name (see
+[Functional annotation databases](install.md#functional-annotation-databases)). `ACL` counts
+hits per mobileOG ID; the gene catalogue (`geneCat.pl -functDB ACL`) adds the mobileOG major
+category as a second level (integration/excision, replication/recombination/repair, transfer,
+stability/transfer/defense, phage). `CZy` reports the CAZy families and their dbCAN
+substrates. KEGG, eggNOG and the other databases are set up by hand.
+
 For the commonly used `KGM,NOG,CZy` set, a minimal path block is:
 
 ```text
 KEGG_path_DB       [DBDir]/Funct/KEGG/
 eggNOG40_path_DB   [DBDir]/Funct/eggNOG10/
-CAZy_path_DB       [DBDir]/Funct/CAZy/
+CAZy_path_DB       [DBDir]/Funct/CAZy/dbCAN_08052026/
 ```
 
 Some parsers also require annotation sidecars in the same directory:
 
 - `NOG`: `all_species_data.txt`, `NOG.members.tsv`, and `NOG.annotations.tsv`.
-- `CZy`: `MohCzy.tax` and `cazy_substrate_info.txt`.
+- `CZy`: `cazy_substrate_info.txt` (substrates per family, from dbCAN) and `MohCzy.tax`.
 - `KGE`, `KGB`, or `KGM`: `genes_ko.list` and `kegg.tax.list`.
-- `ABRc`: the matching `card*.txt` and `card*.map` files.
+- `ABRc`: `card.parsed.f11.tab.map`.
 - `PTV`: `PATRIC_VF2.tab`.
 - `VDB`, `VFA` or `VFB`: `VF.tab` (built from the VFDB FASTA headers when missing or outdated).
 - `TCDB`: `TCDBhir.txt`.

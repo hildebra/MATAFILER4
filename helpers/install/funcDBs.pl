@@ -3,13 +3,13 @@
 # from them. One table holds version, source and target of each database; "install" downloads the
 # source files into the database folder and writes there exactly what the consumers open:
 #
-#   kofam      FOAMhmm_DB        geneCat.pl -mode FOAM (alias KOfam): kofam.hmm (the profiles that have
+#   kofam      FOAMhmm_DB        geneCat.pl -mode KOfam (alias FOAM): kofam.hmm (the profiles that have
 #                                a threshold, one library for hmmsearch) and ko_list (threshold and
-#                                score type per KO, applied by secScripts/functions/hmmBestHit.pl)
-#   amrfinder  ABresHMM_DB       geneCat.pl -mode ABR (alias AMRFinder): AMR.LIB (every model with a
+#                                score type per KO, applied by secScripts/functions/hmmBestHit.pl -k)
+#   amrfinder  ABresHMM_DB       geneCat.pl -mode AMRFinder (alias ABR): AMR.LIB (every model with a
 #                                TC cutoff, for hmmsearch --cut_tc) and AMR.LIB.anno.tsv (model ->
-#                                family;subclass;class;type from fam.tsv)
-#   mobileog   ACL_path_DB       -DiaDBs/-functDB ACL (alias mobileOG): mobileOG-db.faa
+#                                family;subclass;class;subtype from fam.tsv)
+#   mobileog   ACL_path_DB       -DiaDBs/-functDB ACL: mobileOG-db.faa
 #   card       ABRcard_path_DB   ABRc: card.parsed.f11.faa, card.parsed.f11.tab.map (id, ARO, name, drug
 #                                classes, bit-score cutoff), card.version.txt
 #   vfdb       VirDB_path_DB     VFA/VFB: VFDB_setA_pro.fas, VFDB_setB_pro.fas, VF.tab (prepVFDB.pl)
@@ -51,6 +51,7 @@ package MF4FuncDBs;
 
 use strict;
 use warnings;
+no warnings 'once'; # $IO::Uncompress::*Error of the modules required at run time
 use Cwd qw(abs_path);
 use File::Basename qw(basename dirname);
 use File::Path qw(make_path remove_tree);
@@ -226,7 +227,8 @@ sub looks_like {
 	return $head =~ /^PK\x03\x04/ if $kind eq 'zip';
 	return $head =~ /^>/ if $kind eq 'fasta';
 	return $head =~ /^HMMER3/ if $kind eq 'hmm';
-	return $head !~ /^\s*<(?:!DOCTYPE|html|\?xml)/i; # text, html
+	return 1 if $kind eq 'html'; # a web page that is read for a link (mobileOG-db)
+	return $head !~ /^\s*<(?:!DOCTYPE|html|\?xml)/i; # text
 }
 
 sub tool_available { my ($tool) = @_; return scalar grep { -x "$_/$tool" } split /:/, ($ENV{PATH} // ''); }

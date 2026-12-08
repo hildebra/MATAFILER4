@@ -26,7 +26,9 @@ Options:
   --remove-legacy-envs  Remove obsolete environments of earlier installers: MG-TK's MGTK*,
                         MATAFILER3's MFF, and MF4binners, MF4motus and MF4_R (merged into MF4
                         and MF4checkm2 in MATAFILER4 4.2.0).
-  --refresh-databases   Redownload the CheckM2, MetaPhlAn, mOTUs and sylph databases.
+  --refresh-databases   Redownload the CheckM2, MetaPhlAn, mOTUs and sylph databases, and the
+                        functional databases (KOfam, AMRFinderPlus, mobileOG-db, CARD, VFDB,
+                        TCDB, CAZy).
   -h, --help            Show this help message.
 EOF
 }
@@ -548,6 +550,61 @@ install_sylph_database() {
 	return 0
 }
 
+# The functional-annotation databases of helpers/install/funcDBs.pl ("funcDBs.pl table" lists them): KOfam,
+# the AMRFinderPlus HMMs, mobileOG-db, CARD, VFDB, TCDB and CAZy (dbCAN). Each goes into the folder its config
+# key names (by default DBDir/Funct/<database>/<version>/). funcDBs.pl downloads what is missing, writes the
+# files the pipeline reads and builds their DIAMOND indices; it runs in MF4, which has wget, bzip2 and DIAMOND.
+# A complete database is used as it is (--refresh-databases installs it again); one that fails, or whose
+# config value funcDBs.pl does not accept (a file of another database), does not stop the installer.
+install_functional_databases() {
+	local config=$1 output row id name key version folder size licence value dir threads i
+	local -a rows keys values
+	if ! output="$(perl "$INSTdir/funcDBs.pl" table)"; then
+		echo "WARNING: helpers/install/funcDBs.pl does not run; the functional databases are not installed." >&2
+		return 0
+	fi
+	mapfile -t rows <<<"$output"
+	keys=()
+	for row in "${rows[@]}"; do
+		IFS=$'\t' read -r id name key version folder size licence <<<"$row"
+		keys+=("$key")
+	done
+	if ! output="$(perl "$INSTdir/configPath.pl" "$config" "${keys[@]}")"; then
+		echo "WARNING: cannot read ${keys[*]} from $config; the functional databases are not installed." >&2
+		return 0
+	fi
+	mapfile -t values <<<"$output"
+	threads="$(nproc 2>/dev/null || echo 4)"
+	if ((threads > 16)); then
+		threads=16
+	fi
+	for i in "${!rows[@]}"; do
+		IFS=$'\t' read -r id name key version folder size licence <<<"${rows[$i]}"
+		value="${values[$i]:-}"
+		if [[ -z "$value" ]]; then
+			skip_database "$name" "$key"
+			continue
+		fi
+		if ! dir="$(perl "$INSTdir/funcDBs.pl" dir "$id" "$value" 2>&1)"; then
+			echo "WARNING: $dir The $name database is not installed." >&2
+			continue
+		fi
+		if ((REFRESH_DATABASES == 0)) && perl "$INSTdir/funcDBs.pl" complete "$id" "$dir" >/dev/null 2>&1; then
+			echo "Using existing $name database in $dir"
+			continue
+		fi
+		echo "Installing $name $version in $dir ($size). Licence: $licence"
+		if ensure_writable_directory "$dir" && retry_command "$name database installation" 3 15 \
+			"$MAMBA_E" run -n MF4 perl "$INSTdir/funcDBs.pl" install "$id" "$dir" \
+				--threads "$threads" --refresh "$REFRESH_DATABASES"; then
+			share_database "$dir"
+		else
+			echo "WARNING: the $name database could not be installed in $dir ($key in config.txt); continuing without it." >&2
+		fi
+	done
+	return 0
+}
+
 # eggNOG-mapper v3 is not on Bioconda: MF4.yml pip-installs a GitHub release, which also sets the version here.
 EMAPPER_SPEC="$(sed -n 's/^[[:space:]]*-[[:space:]]*"\{0,1\}\(eggnog-mapper @ [^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$INSTdir/MF4.yml" | head -n 1)"
 [[ -n "$EMAPPER_SPEC" ]] || die "No 'eggnog-mapper @ <release URL>' pip requirement found in $INSTdir/MF4.yml."
@@ -921,6 +978,7 @@ elif ! database_current "$MOTUS_MARKER" "$MOTUS_VERSION:$MOTUS_DB_VERSION"; then
 fi
 
 install_sylph_database
+install_functional_databases "$MFdir/config.txt"
 
 # GTDB-Tk data is installed with get_gtdb.pl (about 110 GB); here it is only checked
 if [[ -z "$GTDBTK_DB" ]]; then

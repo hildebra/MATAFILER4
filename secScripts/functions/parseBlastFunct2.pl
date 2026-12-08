@@ -263,7 +263,7 @@ if ($mode == 3 || $mode == 4){ #scan for all reads finished
 	@kgdName = ("Plasmid","Prophage","Virus","unclassified");
 	@kgdNameShrt = ("PLA","PRO","VIR","UNC");
 	$ACLdb = 1;
-	print "aclame database\n";
+	print "mobileOG-db (ACL; ACLAME headers are still read)\n";
 } elsif ($DBmode eq "PAB"){
 	@kgdOpts = qw (3);
 	@kgdName = ("","","","Fungi");
@@ -834,7 +834,11 @@ sub main(){
 	my $curCatDef="";
 	my $curKgd = 3; #default always 3.. historic
 	my @splC;
-	if ($ACLdb || $KGMmode){
+	#mobileOG-db (ACL): mobileOG ID|gene name|best hit accession|major category|minor categories|source|evidence
+	my $mobileOG = ($ACLdb && $bestSbj =~ m/^mobileOG_\d+\|/) ? 1 : 0;
+	if ($mobileOG){
+		@splC = split /\|/,$bestSbj;
+	} elsif ($ACLdb || $KGMmode){
 		@splC = split /:/,$bestSbj ; $splC[0] = $splC[1] if ($ACLdb);
 	} elsif ($cazyDB || $tabCats==0 || $tabCats == 6) {
 		@splC = split /\|/,$bestSbj;
@@ -1055,7 +1059,11 @@ sub main(){
 		} else { #Moh / MOH2 / CAZY / ACL
 			$curCOG = $splC[0];
 			$COGabundance{$normMethod}{$curKgd}{$curCOG}+= $score2;
-			if ($lpCnt==1){
+			if ($lpCnt==1 && $mobileOG && $reportGeneCat == 2){
+				#per gene: mobileOG ID, then its major category (the gene catalogue's L0 and L1)
+				my $major = (defined($splC[3]) && $splC[3] ne "") ? hieraSafe($splC[3]) : "NA";
+				print $O2 "$bestQuery\t$curCOG\t$major\n";
+			} elsif ($lpCnt==1){
 				print $O2 "$bestQuery\t$curCOG\n" if ($reportGeneCat );
 			}
 		}
@@ -1251,10 +1259,19 @@ sub readCzySubs($){#cazy_substrate_info.txt
 	my %ret;
 	my $catsInCzu =0 ;
 	my @cats = ("PlantCW","Chitin","AlpGlucans","AnimalCarb","BacterialCW","Fructans","FungalCarbs","Dextran");
+	my $substrateList = 0; #helpers/install/funcDBs.pl (dbCAN): "family<TAB>substrate,substrate,..." after a "#family" header
 	while (<I>){
 		$cnt++;
 		chomp;
-		next if ($cnt==1);
+		s/\r$//;
+		if ($cnt==1){ $substrateList = 1 if (m/^#family\t/); next; }
+		if ($substrateList){
+			my ($family, $subs) = split /\t/, $_, 2;
+			next unless (defined($family) && $family ne "");
+			$ret{$family} = [grep { $_ ne "" } split(/,/, $subs // "")];
+			$catsInCzu += scalar(@{$ret{$family}});
+			next;
+		}
 		#	Plant Cell Wall Carbohydrates	Chitin	Alpha-glucans	Animal Carbohydrates	Bacterial Cell Wall Carbohydrates	Fructans	Fungal Carbohydrates	Dextran
 		my @entr = split /\t/;
 		my $idx = shift @entr;

@@ -322,7 +322,9 @@ sub createConsSNPandSVs;
 #       -profileSylph 1 (sylph, GTDB R232); -SNPcaller CL3 (Clair3), -SVcaller 2 (Sniffles2 for long reads);
 #       the ortholog placement uses EPA-ng (RAxML 8 removed); Kraken 1 is removed: -filterHostRds 2 and
 #       -predictEukGenes stop the run. MetaPhlAn 4.3, SemiBin2 2.6.2, MEGAHIT r20261126 in the installer.
-my $MATFILER_ver = "4.5.0";
+#4.6.0: 08.12.26: the installer installs the functional databases (helpers/install/funcDBs.pl); -DiaDBs ACL
+#       reads mobileOG-db (was ACLAME), -DiaDBs CZy dbCAN's CAZyDB.fa and its substrate table (was Cazys_2019).
+my $MATFILER_ver = "4.6.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
