@@ -7940,18 +7940,15 @@ sub mOTU2Mapping{
 sub prepKraken(){
 	#my ($DBdir) = @_;
 	$MFglobal{krakenDBDirGlobal} = "";
-	my $usesDefaultHostDB = ($MFopt{humanFilter} > 0 && $MFopt{humanFilter} < 3
-		&& $MFopt{filterHostDB1} eq "");
-	return "" unless ($MFopt{DoKraken} || $MFopt{DoEukGenePred} || $usesDefaultHostDB);
+	#-filterHostRds 1 (Kraken2) without -filterHostKrak2DB uses the database hum1stTry
+	my $usesDefaultHostDB = ($MFopt{humanFilter} == 1 && $MFopt{filterHostDB1} eq "");
+	return "" unless ($MFopt{DoKraken} || $usesDefaultHostDB);
 	if ($MFopt{DoKraken} && $MFopt{globalKraTaxkDB} eq ""){
 		die "Kraken profiling requested, but no database was selected with -krakenDB\n";
 	}
 
-	# Kraken2_path_DB is the current configuration key. Keep the old name as a
-	# non-required fallback for installations with a legacy local config.
 	my $oriKrakDir = getProgPaths("Kraken2_path_DB",0);
-	$oriKrakDir = getProgPaths("Kraken_path_DB",0) if ($oriKrakDir eq "");
-	die "Kraken is enabled, but neither Kraken2_path_DB nor legacy Kraken_path_DB is configured\n"
+	die "Kraken2 is enabled, but Kraken2_path_DB is not configured\n"
 		if ($oriKrakDir eq "");
 	$oriKrakDir .= "/" unless ($oriKrakDir =~ m{/$});
 	$MFglobal{krakenDBDirGlobal} = $oriKrakDir;
@@ -7960,14 +7957,10 @@ sub prepKraken(){
 	if ($usesDefaultHostDB){
 		$DBname{"hum1stTry"} = 1;
 	}
-	
-	
-	#die "$MFopt{humanFilter} && $MFopt{filterHostDB1}\n";
-	$DBname{"minikraken_2015"} = 1 if ($MFopt{DoEukGenePred});
 	$DBname{$MFopt{globalKraTaxkDB}} = 1 if ($MFopt{globalKraTaxkDB} ne "");
 	return "" if (keys %DBname == 0);
 	foreach my $kk (keys %DBname ){
-		if (!-d "$oriKrakDir$kk"){die "can't find kraken db $oriKrakDir$kk\n";}
+		if (!-d "$oriKrakDir$kk"){die "can't find Kraken2 db $oriKrakDir$kk\n";}
 	}
 	#-profileKraken runs kraken2 and reads the database taxonomy (taxo.k2d)
 	if ($MFopt{DoKraken} && !(-s "$oriKrakDir$MFopt{globalKraTaxkDB}/hash.k2d" && -s "$oriKrakDir$MFopt{globalKraTaxkDB}/taxo.k2d")){
@@ -7985,18 +7978,7 @@ sub hostRmBase{
 	my $tmpF ="$tmpD/krak.tmp.fq";
 	my $gzFlag = "";$gzFlag =  "--gzip-compressed" if ($r1 =~ m/\.gz$/);
 	my $gzEnd = ""; $gzEnd = ".gz" if ($gzFlag ne "");
-	if ($hostRMVer==2){
-		die "kraken 1 no longer suported for host removal\n";
-		my $unsplBin = getProgPaths("unsplitKrak_scr");
-		my $krkBin = getProgPaths("kraken");
-		$cmd .= "$krkBin --preload --threads $numThr --fastq-input $gzFlag --unclassified-out $tmpF --db $krRefDB  $r1 $r2 > /dev/null\n";
-		#overwrites input files
-		$r1 =~ s/\.gz$//; $r2 =~ s/\.gz$//;
-		$cmd .= "$unsplBin $tmpF $r1 $r2\nrm -f $tmpF*\n";
-		if ($gzFlag ne ""){
-			$cmd .= bgzfFilesCmd($numThr, $r1, $r2);
-		}
-	} elsif($hostRMVer==1) { #kraken2
+	if ($hostRMVer==1) { #kraken2
 		my $krk2Bin = getProgPaths("kraken2");my $tmpF1 ;my $tmpF2 ; my $kr2flags= "";
 		if ($r2 eq ""){
 			$tmpF2=""; $tmpF1 = $tmpF;
@@ -8068,7 +8050,7 @@ sub removeHostSeqs($ $ $){
 	if ($fileDir eq ""){
 		die "Not able to find fileDir (\"$fileDir\") for sample $curSmpl in removeHostSeqs step.. Exit\n";
 	}
-	#my $hostRMVer=$MFopt{humanFilter}; #0: no, 1:kraken2, 2: kraken1, 3:hostile
+	#my $hostRMVer=$MFopt{humanFilter}; #0: no, 1:kraken2, 3:hostile
 	#files don't need to be checked.. it's in any case just sdm files..
 	$outputExists = 0 if (!-e "$fileDir/krak.stone");
 	#die "$fileDir\n$outputExists && $checkIfExists\n";
@@ -11920,25 +11902,9 @@ sub genePredictions($ $ $ $ $) {
 		}
 		return "";
 	}
-	#use kraken to classify contigs..
-	if ($MFopt{DoEukGenePred} ){ #stupid way of doing things..
-		#first split euk vs bac contigs :: 22.6.23:: deprecated: use whokaryote that requires prodigal annotations first
-		die;
-		my $splCores = 10;
-		my ($refDB,$shrtDB,$clnCmd) = prepDiamondDB("NOG",$baseOut."DB/DiamDB/",$splCores,1);
-		my $scmd = "mkdir -p $outDir\n";
-		my $splitKgdContig = getProgPaths("contigKgdSplit_scr");
-		$scmd .= "$splitKgdContig $inputScaff $scrathD $MFglobal{krakenDBDirGlobal} ".$baseOut."DB/DiamDB/ $splCores\n";
-#		my $splitKgdContig2 = getProgPaths("contigKgdSplit_scr2");
-#		$scmd .= "$splitKgdContig2 $inputScaff $scrathD $gff $splCores\n";
-		$scmd .= "touch $scrathD/bac.euk.split.sto\n";
-		#die $scmd."\n";
-		$inputBac = "$scrathD/bact.kraken.fasta";
-		#die "$inputEuk || !-e $inputBac\n";
-		if (!-e $inputEuk || !-e $inputBac || !-e "$scrathD/bac.euk.split.sto"){
-			($splitDep,$tmpCmd) = qsubSystem($logDir."splitAssembly.sh",$scmd,$splCores,int(50)."G","_SC$JNUM","$jobDepend;$krakDeps","",1,$QSBoptHR->{General_Hosts},$QSBoptHR); 
-		}
-	}
+	#-predictEukGenes (DoEukGenePred) stops at the option checks: the split of the contigs into bacteria and
+	#eukaryotes ran on Kraken 1 (sortCtgKingdom.pl) and was removed with it. A new split would set $inputBac,
+	#$inputEuk and $splitDep here, e.g. with sortCtgKingdom2.pl (whokaryote, needs the prodigal annotation first).
 
 #die "toofar";
 #run prodigal on bacterial contigs..
@@ -12211,7 +12177,7 @@ sub setDefaultMFconfig{
 	$MFopt{DoKraken} = 0; $MFopt{RedoKraken} = 0; 
 	$MFopt{krakenCores} = 9;
 	$MFopt{completeContaStats} = 1;
-	$MFopt{humanFilter} = 0; ##0: no, 1:kraken2, 2: kraken1, 3:hostile
+	$MFopt{humanFilter} = 0; ##0: no, 1:kraken2, 3:hostile (2 was Kraken 1: removed)
 	$MFopt{filterHostDB1} = "";  #customize host org to filter (e.g. human, chicken ..)
 	$MFopt{krakHostConf} = 0.01; #confidence needed to assign read to host ref
 	$MFopt{filterHostKr2QuickMode}{0} = "";$MFopt{filterHostKr2QuickMode}{1} = "";# 0/1 for is3rdGen? "--quick "; deactivated for now..
@@ -12407,7 +12373,7 @@ sub getCmdLineOptions{
 		"ProbRdFilter=i" => \$MFopt{sdmProbabilisticFilter},
 		"pairedReadInput=i" => \$MFconfig{readsRpairs}, #determines if read pairs are expected in each in dir
 		"inputReadLengthSuppl=i" => \$MFconfig{defaultReadLengthX},
-		"filterHostRds|filterHumanRds=i" => \$MFopt{humanFilter}, #0: no, 1:kraken2, 2: kraken1, 3:hostile
+		"filterHostRds|filterHumanRds=i" => \$MFopt{humanFilter}, #0: no, 1:kraken2, 3:hostile (2 was Kraken 1: removed, stops the run)
 		"filterHostKrak2DB=s" => \ $MFopt{filterHostDB1}, #customize host org to filter (e.g. human, chicken ..)
 		"filterHostKr2Conf=s" => \$MFopt{krakHostConf},
 		"filterHostKr2Quick=s" => \$MFopt{filterHostKr2QuickMode}{0},
@@ -12449,7 +12415,7 @@ sub getCmdLineOptions{
 		"checkSCGbinnerLabels=i" => \$MFopt{checkSCGbinnerLabels}, #1: relabel SCGBinner outputs that still contain bin 0 (shift all bins by +1) and recompute their bin quality
 		"SB_env=s"  => \$MFopt{SB_env}, #semiBin environment; if given, will avoid re-training de novo binning model. Default: "" (autotrain). should be #human_gut/dog_gut/ocean/soil/cat_gut/human_oral/mouse_gut/pig_gut/built_environment/wastewater/chicken_caecum/global
 	#gene prediction on assembly
-		"predictEukGenes=i" => \$MFopt{DoEukGenePred},#severely limits total predicted gene amount (~25% of total genes)
+		"predictEukGenes=i" => \$MFopt{DoEukGenePred},#deactivated (its contig split used Kraken 1, which was removed): a nonzero value stops the run
 		"kmerPerGene=i" => \$MFopt{kmerPerGene}, #calculate kmer frequencies for each gene instead of per scaffold
 		"genePredGZenforce=i" => \$MFopt{genePredGZenforce},
 		"rewriteGenePred=i"   => \$MFopt{rewriteGenePred},
@@ -12545,7 +12511,7 @@ sub getCmdLineOptions{
 		"profileKraken=i"=> \$MFopt{DoKraken},
 		"profileTaxaTarget=i" => \$MFopt{DoTaxaTarget},
 		"estGenoSize=i" => \$MFopt{DoGenoSizeEst}, #estimate average size of genomes in data
-		"krakenDB=s"=> \$MFopt{globalKraTaxkDB}, #"virusDB";#= "minikraken_2015/";
+		"krakenDB=s"=> \$MFopt{globalKraTaxkDB}, #Kraken2 database for -profileKraken: a directory under Kraken2_path_DB
 	#D2s distance
 		"calcInterMGdistance=i" => \$MFopt{DoCalcD2s},
 	#IO for specific uses
@@ -12593,6 +12559,11 @@ sub getCmdLineOptions{
 	$MFopt{diamondMem} = 16 if ($MFopt{diamondMem} <= 0);
 	die "ERROR:: -mapper 4 (kma) was removed in MATAFILER 4.47; use 1 (bowtie2), 2 (bwa), 3 (minimap2), 5 (strobealign) or 6 (minibwa)\n"
 		if ($MFopt{MapperProg} == 4);
+	die "ERROR:: -filterHostRds $MFopt{humanFilter} is not supported: use 0 (no host filtering), 1 (Kraken2) or 3 (hostile). 2 (Kraken 1) was removed\n"
+		unless ($MFopt{humanFilter} =~ /^[013]$/);
+	#the step was already switched off: it split the contigs into bacteria and eukaryotes with Kraken 1
+	die "ERROR:: -predictEukGenes is not available: its contig split used Kraken 1, which was removed\n"
+		if ($MFopt{DoEukGenePred});
 	die "ERROR:: -DiaSearchTool must be diamond or mmseqs\n" unless ($MFopt{diaSearchTool} =~ /^(?:diamond|mmseqs)$/);
 	#TaxaTarget: unmaintained since 2022, and its database (obj.umiacs.umd.edu/taxatarget/data.zip) can no longer be downloaded
 	die "ERROR:: -profileTaxaTarget is deactivated: TaxaTarget is unmaintained and its database is no longer available\n"

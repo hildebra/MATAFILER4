@@ -118,7 +118,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-ProbRdFilter` | integer | `1` | stable | Enable probabilistic SDM read filtering. |
 | `-pairedReadInput` | integer | `-1` | stable | determines if read pairs are expected in each in dir |
 | `-inputReadLengthSuppl` | integer | `5000` | stable | Default supplementary-read length used for planning. |
-| `-filterHostRds`, `-filterHumanRds` | integer | `0` | stable | 0: no, 1: kraken2, 3: hostile. 2 (kraken1) is no longer supported and aborts. |
+| `-filterHostRds`, `-filterHumanRds` | integer | `0` | stable | 0: no host filtering, 1: Kraken2, 3: hostile. Any other value stops the run at startup; 2 was Kraken 1, which was removed. |
 | `-filterHostKrak2DB` | string | `""` | stable | customize host org to filter (e.g. human, chicken ..) |
 | `-filterHostKr2Conf` | string | `0.01` | stable | Kraken2 confidence threshold for host assignment. |
 | `-filterHostKr2Quick` | string | `` | stable | Kraken2 quick-mode option for host filtering. |
@@ -173,7 +173,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-predictEukGenes` | integer | `0` | stable | severely limits total predicted gene amount (~25% of total genes) |
+| `-predictEukGenes` | integer | `0` | deprecated/legacy | Deactivated: the step split the contigs into bacteria and eukaryotes with Kraken 1, which was removed; a nonzero value stops MATAF4 at startup. |
 | `-kmerPerGene` | integer | `0` | stable | calculate kmer frequencies for each gene instead of per scaffold |
 | `-genePredGZenforce` | integer | `1` | stable | Require the canonical compressed gene-prediction outputs. |
 | `-rewriteGenePred` | integer | `0` | stable | Remove and rebuild gene predictions and dependent statistics. |

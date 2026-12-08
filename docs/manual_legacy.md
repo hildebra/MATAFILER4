@@ -83,7 +83,7 @@ MATAFILER4 uses three primary phases to analyse metagenomes:
 	-ProbRdFilter [???]				sdm probabilistic filter ???
 	-pairedReadInput [0|1]			0: not paired input 1: read pairs are expected in each in dir
 	-inputReadLength [#]			read length #
-	-filterHostRds				0: do not filter host reads, 1: filter host reads via kraken2, 2: .. via kraken1, 3: .. via hostile
+	-filterHostRds				0: do not filter host reads, 1: filter host reads via kraken2, 3: .. via hostile (2, via kraken1, was removed and stops the run)
 	-filterHostKrak2DB $PATH		path to host kraken database
 	-hostileIndex $PATH			name of hostile DB to filter against (default: human-t2t-hla)
 	-onlyFilterZip [0|1]			??
@@ -107,7 +107,7 @@ MATAFILER4 uses three primary phases to analyse metagenomes:
 	-asssemblyHddSpace [#]			HDD space requested by assembler in Gb; e.g. 120. Default: auto
 
 # gene prediction on assembly
-	-predictEukGenes [0|1]		predict eukaryotic genes; severely limits the total predicted gene amount (~25% of total genes) (Default: 0)
+	-predictEukGenes [0|1]		not available: 1 stops the run (the step relied on kraken1, which was removed) (Default: 0)
 	-kmerPerGene [0|1]			1: report kmer frequencies per gene (Default: 0)
 
 # mapping
