@@ -401,7 +401,7 @@ my $abundanceMinimumFold = $FILTER_DEFAULT{abundance_minimum_fold};
 my $abundanceMaximumFold = $FILTER_DEFAULT{abundance_maximum_fold};
 my $abundanceMaximumModifiedZ = $FILTER_DEFAULT{abundance_maximum_modified_z};
 my @subsetMGS=(); my $subsMGSstr="";
-my $MSAprog = 2; ##(0) MSAprobs, (1) clustalO, (2) mafft, (4) MUSCLE5
+my $MSAprog = 2; ##(1) clustalO, (2) mafft, (4) MUSCLE5; (0) MSAprobs was removed
 my $onlyMSA = 0; #retain localized per-locus alignments; skip combined-MSA work and trees
 my $phyloProg = 1; #1=IQ-TREE, 2=VeryFastTree, 3=FastTree
 my $iqPathogen = 0; #opt in to IQ-TREE 3 pathogen/CMAPLE mode
@@ -836,6 +836,10 @@ die "-onlyMSA 1 cannot be combined with -placeOnBackbone 1\n"
 	if $onlyMSA && $strictBackbone;
 die "-onlyMSA 1 cannot be combined with -redo tree or -redoEPAfilter\n"
 	if $onlyMSA && ($redoMode eq 'tree' || $redoEPAfilter);
+die "-MSAprog 0 (MSAProbs) was removed: use 1 (Clustal Omega), 2 (MAFFT) or 4 (MUSCLE5)\n"
+	if $MSAprog == 0;
+die "-MSAprog must be 1 (Clustal Omega), 2 (MAFFT) or 4 (MUSCLE5)\n"
+	unless grep { $MSAprog == $_ } (1, 2, 4);
 checkMF();
 die "-GCd is required and must be a directory\n" unless length($GCd) && -d $GCd;
 die "Either -MGS or -outD is required\n" unless length($MGSfile) || length($outDpre);
@@ -951,8 +955,6 @@ die "Abundance-pattern settings are invalid\n"
 		&& $abundanceMaximumModifiedZ >= 0;
 die "-redo tree must be launched by the main strainWithin process, not a split worker\n"
 	if $recalcTrees && $subJob;
-die "-MSAprog must be 0, 1, 2, or 4\n"
-	unless grep { $MSAprog == $_ } (0, 1, 2, 4);
 die "-rmMSA must be 0 or 1\n" unless $rmMSA == 0 || $rmMSA == 1;
 die "-excludeMixedStrainSamples must be 0 or 1\n"
 	unless $excludeMixedStrainSamples == 0 || $excludeMixedStrainSamples == 1;

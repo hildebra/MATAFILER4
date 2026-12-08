@@ -160,7 +160,7 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 | Environment | Main purpose |
 |---|---|
 | `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, ENA/SRA download tools |
-| `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, MSAprobs, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
+| `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
 | `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
 | `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
 | `MF4semibin` | SemiBin2 (CPU build of PyTorch) |

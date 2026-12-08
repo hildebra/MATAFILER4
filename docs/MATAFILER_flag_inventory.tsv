@@ -252,7 +252,7 @@ buildTree5.pl	5.36	General options	-smplDef	integer	smplDef	1	stable	is the geno
 buildTree5.pl	5.36	General options	-smplSep	string	smplSep	_	stable	set the delimiter
 buildTree5.pl	5.36	General options	-outgroup	string	outgroup		stable	Anchor for filtering and downstream rooting; not passed to IQ-TREE as -o.
 buildTree5.pl	5.36	General options	-AAtree	integer	useAA4tree	0	stable	See source/help for details.
-buildTree5.pl	5.36	General options	-MSAprogram	integer	MSAprog	2	stable	(0) MSAprobs, (1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA)
+buildTree5.pl	5.36	General options	-MSAprogram	integer	MSAprog	2	stable	(1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA); (0) MSAprobs was removed
 buildTree5.pl	5.39	General options	-minOverlapMSA	float	minOverlapMSA	0 between species; 0.35 within species	stable	Minimum called-sequence fraction required to retain an MSA column; passed to MSAfix v2.14+ and converted to its equivalent per-locus count for final concatenation.
 buildTree5.pl	5.88	General options	-postAlignmentSequenceOutlierMask	integer	postAlignmentSequenceOutlierMask	0 between species; 1 within species	stable	Use MSAfix 2.16 locus QC to remove isolated divergent ingroup records; configured outgroups and divergent groups exceeding 10% are retained.
 buildTree5.pl	5.36	General options	-maxGapPerCol	float	maxGapPerCol	1	stable	same as minOverlapMSA, but for MSAfix and %of gaps allowed in a column
@@ -270,7 +270,7 @@ buildTree5.pl	5.36	General options	-postFilter	string	postFilter		stable	""","" 
 buildTree5.pl	5.82	General options	-rmMSA	integer	removeMSA	0	stable	Normal completion deletes per-locus MSA files and retains compressed MSAli aggregates; -onlyMSA exits before finalization and retains per-locus checkpoints.
 buildTree5.pl	5.67	General options	-gzInput	integer	gzipInput	0	stable	Compress buildTree-owned input files after completion; retained MSAli aggregates are always compressed.
 buildTree5.pl	5.36	General options	-isAligned	integer	isAligned	0	stable	See source/help for details.
-buildTree5.pl	5.36	General options	-runRAxML	integer	doRAXML	0	stable	See source/help for details.
+buildTree5.pl	5.36	General options	-runRAxML	integer	doRAXMLng	0	deprecated	Compatibility alias for -runRaxMLng (RAxML 8 was removed).
 buildTree5.pl	5.36	General options	-runRaxMLng	integer	doRAXMLng	0	stable	See source/help for details.
 buildTree5.pl	5.36	General options	-runFastTree	integer	doFastTree	0	stable	See source/help for details.
 buildTree5.pl	5.36	General options	-runVeryFastTree	integer	doVeryFastTree	0	stable	See source/help for details.

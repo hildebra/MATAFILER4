@@ -238,13 +238,11 @@ iqtree	$(command -v iqtree3 || command -v iqtree2)	env:MF4phylo
 pal2nal	pal2nal.pl	env:MF4phylo
 vsearch	vsearch
 raxmlng	raxml-ng	env:MF4phylo
-#msaprobs	msaprobs
 clustalo	clustalo
 trimal	trimal	env:MF4phylo
 mafft	mafft	env:MF4phylo
 MUSCLE5	muscle	env:MF4phylo
 FAMSA	famsa	env:MF4phylo
-raxml	raxmlHPC-PTHREADS-SSE3		env:MF4phylo
 epa-ng	epa-ng	env:MF4phylo
 fasttree	FastTreeMP	env:MF4phylo
 veryfasttree	VeryFastTree	env:MF4phylo
@@ -367,7 +365,6 @@ maxBin
 microCens
 nonpareil
 mp3
-msaprobs	msaprobs	env:MF4phylo
 rnammer	rnammer
 seqtk	seqtk
 sinvict
