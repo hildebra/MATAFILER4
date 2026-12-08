@@ -305,7 +305,7 @@ Comment: usually ‘0’ means switching a mode off, and ‘1’ means switching
     -subsetSmpls [-1|#]				 default -1
 
      #options for phylogeny
-    -runRAxML [0|1]				do RAXML (default 0)
+    -runRAxML [0|1]				deprecated alias of -runRaxMLng: RAxML 8 was removed (default 0)
     -runRaxMLng [0|1]				doRAXMLng (default 0)
     -runFastTree [0|1]				doFastTree (default 0)
     -AutoModel [0|1]				treeAutoModel, 1:iqtree: choose model automatically (a bit slower); (default 1)
@@ -316,7 +316,7 @@ Comment: usually ‘0’ means switching a mode off, and ‘1’ means switching
     -superCheck [0|1]				doSuperCheck (default 0)
 
      #MSA related options
-    -MSAprogram [0|1|2|3|4]				do MSA with 1:clustal or 0:msaprobs, 2:mafft (default), 3:guidance2, 4:MUSCLE5
+    -MSAprogram [1|2|4|5]				do MSA with 1:clustal, 2:mafft (default), 4:MUSCLE5, 5:FAMSA2 (0:msaprobs was removed)
     -minOverlapMSA [#]				min overlap in MSA columns, in order to retain column (default 0)
     -maxGapPerCol [#]				same as minOverlapMSA, but for MSAfix and %of gaps allowed in a column (default 1)
     -minPcId [0|1]				sequence is filtered from data, unless the average minPcId is >= minPcId; (default 0)

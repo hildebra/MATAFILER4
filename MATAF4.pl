@@ -69,7 +69,7 @@ use Mods::RibosomeState qw(
 	ribosome_merge_cohort
 	ribosome_merge_manifest
 );
-use Mods::phyloTools qw(fixHDs4Phylo);
+use Mods::phyloTools qw(fixHDs4Phylo epaNgPlacementCmd);
 use Mods::Binning qw (getBinSubdirName binningOutputsComplete repairSCGBinnerLabels );
 use Mods::Subm qw (qsubSystemWaitMaxJobs qsubSystem emptyQsubOpt findQsubSys qsubSystemJobAlive MFnext add2SampleDeps numUserJobs numLiveUserJobs numActiveUserJobs recordSampleLockJobs sampleLockActiveJobs primeSampleLockJobSnapshot slurmJobFailureSummary submitSlurmWithDependencyRecovery deferredSubmissionDependency submissionDependencyDeferred submissionDependencyFailed handleSubmissionFailure);
 use Mods::WorkflowState qw(inspect_workflow_state encode_state_report);
@@ -5838,20 +5838,21 @@ sub runOrthoPlacement(){
 #		$cmd .= "cat $tarFile | perl -p -e 's/[:|#+]/_/g' > $tarFile\n";
 
 		my $clustaloBin = getProgPaths("clustalo");
-		my $raxMLbin = getProgPaths("raxml");
 		my $treeDBdir = getProgPaths("ortho_tree_DB");
 #		my $refTREE = "$treeDBdir/$hmmN2/final_alg/phylo/FASTTREE_allsites.nwk";
 		my $refTREE = "$treeDBdir/$hmmN2/final_alg/phylo/IQtree_fast_allsites.treefile";
 		my $refMSA = "$treeDBdir/$hmmN2/final_alg/outMSA.faa";
-		
-		if (!-e "$outD/RAxML_classification.${hmmName}_place"){
+
+		#placement of the extracted domains on the reference tree: EPA-ng (was RAxML 8 "-f v" with
+		#PROTGAMMALG, which wrote RAxML_classification.* tables); the result is one jplace file per domain
+		my $placement = "$outD/${hmmName}_place.jplace";
+		if (!-e $placement){
 			$onceExtr=1;
 			$cmd .= "$clustaloBin --p1 $refMSA -i $tarFile --threads $numCore > $tmpP/$hmmName.msa.faa\n";
 			$cmd .= "sed -i 's/[:|#+]/_/g' $tmpP/$hmmName.msa.faa\n";
-			$cmd .= "rm -f $tmpP/RAxML*\n";
-			$cmd .= "$raxMLbin -f v -s $tmpP/$hmmName.msa.faa  -w $tmpP -t $refTREE -m PROTGAMMALG -n ${hmmName}_place -T$numCore\n";
-			#$cmd .= "mv $tmpP/RAxML_fastTreeSH_Support.${hmmName}_place $outD/${hmmName}_place.nwk\n";
-			$cmd .= "mv $tmpP/*${hmmName}_place $outD/\n";
+			$cmd .= epaNgPlacementCmd(refMSA => $refMSA, refTree => $refTREE,
+				combinedMSA => "$tmpP/$hmmName.msa.faa", workDir => "$tmpP/${hmmName}_epa",
+				jplace => $placement, model => "LG+G4", threads => $numCore);
 		}
 	}
 	

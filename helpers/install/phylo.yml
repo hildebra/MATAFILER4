@@ -17,8 +17,7 @@ dependencies:
   - trimal=1.5.1
   - pal2nal=14.1
   - iqtree=3.1.4
-  - raxml=8.2.13
-  - raxml-ng=2.0.2 # 2.0.4 needs HTSlib 1.25, freebayes 1.3.10 needs <1.25
+  - raxml-ng=2.0.3 # 2.0.4 needs HTSlib 1.25, freebayes 1.3.10 needs <1.25
   - modeltest-ng=0.1.7
   - fasttree=2.2.0
   - veryfasttree=4.0.5
@@ -28,10 +27,9 @@ dependencies:
   # ete3 (optional: buildTree5 -ete and tree pruning for HyPhy) pulls in PyQt5
   - ete3=3.1.3
   # buildTree5 runs in MF4phylo, so the tools its options call through config entries without "env:"
-  # must be here too: -MSAprogram 1 (Clustal Omega) and 0 (MSAprobs), -calcDistMat (vsearch, DIAMOND),
+  # must be here too: -MSAprogram 1 (Clustal Omega), -calcDistMat (vsearch, DIAMOND),
   # -genoInD (pprodigal, hmmsearch)
   - clustalo=1.2.4
-  - msaprobs
   - vsearch=2.32.0
   - diamond=2.2.8
   - pprodigal=1.0.1

@@ -65,7 +65,7 @@ subtest 'Shared FastTree wrapper publishes only successful nonempty output' => s
 		is(slurp($tree), "(A:0.1,B:0.1,C:0.1);\n", 'paths and environment wrapper survive atomic publication');
 	}
 	is(scalar(glob("$tmp/.fasttree-*")), undef, 'failed runs leave no temporary checkpoint');
-	for my $mode (0, 1, 2, 4, 5) {
+	for my $mode (1, 2, 4, 5) {
 		my $command = MSA($fasta, "$tmp/aligned ' file.fna", 2, $mode, 400);
 		$command =~ s/;\z//;
 		my @args = shellwords($command);
