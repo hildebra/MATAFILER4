@@ -73,7 +73,7 @@ for my $name (qw(die read_database_locations)) {
 my $script = "$root/locations.sh";
 write_file($script, join "\n", 'set -Eeuo pipefail', "INSTdir='$repo/helpers/install'", $functions,
 	'read_database_locations "$1"',
-	'for v in HOSTILE_DB CM2_DIAMOND_DB CM2DB METAPHLAN_DB MP4DB METAPHLAN_DB_INDEX MOTUSDB GTDBTK_DB; do printf "%s=%s\n" "$v" "${!v}"; done', '');
+	'for v in HOSTILE_DB CM2_DIAMOND_DB CM2DB METAPHLAN_DB MP4DB METAPHLAN_DB_INDEX MOTUSDB GTDBTK_DB SYLPH_DB SYLPH_TAXDB; do printf "%s=%s\n" "$v" "${!v}"; done', '');
 
 sub locations {
 	my ($cfg) = @_;
@@ -93,7 +93,9 @@ is_deeply(\%loc, {
 	METAPHLAN_DB_INDEX => 'mpa_vJan25_CHOCOPhlAnSGB_202503',
 	MOTUSDB => "$shared/mOTUs/db_v4.1",
 	GTDBTK_DB => "$shared/MarkerG/GTDB_r226_MGTK/gtdb/r226",
-}, 'download directories, MetaPhlAn --db_dir/--index and the CheckM2 --download path come from the config');
+	SYLPH_DB => "$shared/sylph/gtdb-r232/gtdb-r232-c200-dbv2.syl2db",
+	SYLPH_TAXDB => "$shared/sylph/gtdb-r232/gtdb_r232_metadata.tsv.gz",
+}, 'download directories, MetaPhlAn --db_dir/--index, the CheckM2 --download path and the sylph files come from the config');
 
 ($rc, $out, %loc) = locations($custom);
 is($loc{MP4DB}, '/big/MetaPhlAn', 'a configured MetaPhlAn database gives its --db_dir');
@@ -231,5 +233,90 @@ like($out, qr/linked .*existing db_v3 database/, 'an earlier CheckM2 database of
 ok(-l "$db/old/CM2/db_v3/CheckM2_database", 'through a link under the versioned folder');
 ok(-f "$db/old/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd", 'which reaches the database');
 ok(-f "$db/old/CM2/CheckM2_database/uniref100.KO.1.dmnd", 'while the original stays for other installations');
+
+# sylph: the database and the taxonomy of its genomes are two downloaded files (wget in MF4, here a stand-in)
+my $sylphFns = join "\n", $source =~ /^(SYLPH_(?:DB|TAX)_SOURCE=.*)$/mg;
+for my $name (qw(die retry_command directory_writable ensure_writable_directory skip_database share_database write_marker
+		database_current sylph_source_url download_database_file install_sylph_database)) {
+	$source =~ /^(\Q$name\E\(\) \{\n.*?^\}\n)/ms or BAIL_OUT("installer.sh has no function $name");
+	$sylphFns .= "\n$1";
+}
+my $wgetLog = "$root/wget.log";
+write_file("$root/micromamba_wget", <<'FAKE');
+#!/bin/bash
+# stand-in for "micromamba run -n MF4 wget -c -nv -O FILE URL": writes FILE, or fails with a partial file
+[ "$1 $2 $3 $4" = "run -n MF4 wget" ] || { echo "unexpected call: $*" >&2; exit 2; }
+shift 4
+while [ $# -gt 0 ]; do
+	case "$1" in -O) out=$2; shift 2 ;; -c|-nv) shift ;; *) url=$1; shift ;; esac
+done
+echo "$url" >> "$FAKE_WGET_LOG"
+if [ -n "${FAKE_WGET_FAIL:-}" ]; then printf 'partial' >> "$out"; exit 4; fi
+printf 'data of %s\n' "$url" > "$out"
+FAKE
+chmod 0755, "$root/micromamba_wget";
+my $sylphScript = "$root/sylph.sh";
+write_file($sylphScript, join "\n", 'set -Eeuo pipefail', "MAMBA_E='$root/micromamba_wget'", 'REFRESH_DATABASES=${REFRESH:-0}',
+	$sylphFns, 'sleep() { :; }', 'SYLPH_DB=$1; SYLPH_TAXDB=$2', 'install_sylph_database', 'echo "status=$?"', '');
+sub sylph_run {
+	my ($dbFile, $taxFile, %env) = @_;
+	local @ENV{keys %env} = values %env;
+	local $ENV{FAKE_WGET_LOG} = $wgetLog;
+	unlink $wgetLog;
+	my $o = `bash "$sylphScript" "$dbFile" "$taxFile" 2>&1`;
+	my @urls = -e $wgetLog ? do { open my $l, '<', $wgetLog or die; map { chomp; $_ } <$l> } : ();
+	return ($? >> 8, $o, @urls);
+}
+my $sylDir = "$root/DBsyl/sylph/gtdb-r232";
+my ($sylDB, $sylTax) = ("$sylDir/gtdb-r232-c200-dbv2.syl2db", "$sylDir/gtdb_r232_metadata.tsv.gz");
+my @urls;
+($rc, $out, @urls) = sylph_run($sylDB, $sylTax);
+is($rc, 0, 'the sylph database is installed') or diag($out);
+is_deeply(\@urls, ['https://faust.compbio.cs.cmu.edu/sylph-stuff/gtdb-r232-c200-dbv2.syl2db',
+	'https://zenodo.org/records/19646381/files/gtdb_r232_metadata.tsv.gz'],
+	'the database comes from the sylph authors\' host, the taxonomy from the record sylph-tax uses');
+ok(-s $sylDB && -s $sylTax, 'both files are where the config puts them');
+ok(!-e "$sylDB.part" && !-e "$sylTax.part", 'under their final names');
+my $sylMarker = "$sylDir/.mf4-sylph-version";
+ok(-s $sylMarker, 'and a marker names what was installed');
+($rc, $out, @urls) = sylph_run($sylDB, $sylTax);
+is(scalar @urls, 0, 'an installed sylph database is not downloaded again');
+($rc, $out, @urls) = sylph_run($sylDB, $sylTax, REFRESH => 1);
+is(scalar @urls, 2, '--refresh-databases downloads both files again');
+
+unlink $sylMarker;
+($rc, $out, @urls) = sylph_run($sylDB, $sylTax);
+is(scalar @urls, 0, 'files another installation downloaded to a shared DBDir are used');
+like($out, qr/Using existing sylph file \Q$sylDB\E/, 'and reported');
+ok(-s $sylMarker, 'with the marker written');
+
+($rc, $out, @urls) = sylph_run("$sylDir/gtdb-r232-c1000-dbv1.syldb", $sylTax);
+is_deeply(\@urls, ['https://faust.compbio.cs.cmu.edu/sylph-stuff/gtdb-r232-c1000-dbv1.syldb'],
+	'another prebuilt R232 database named in the config is downloaded; the taxonomy file is there already');
+
+my $ownDir = "$root/own";
+system('mkdir', '-p', $ownDir) == 0 or die;
+($rc, $out, @urls) = sylph_run("$ownDir/my_mags.syldb", "$ownDir/my_mags.tsv");
+is($rc, 0, 'a database of the user that is not there does not stop the installer');
+is(scalar @urls, 0, 'nothing is downloaded for it');
+like($out, qr/WARNING: \Q$ownDir\E\/my_mags\.syldb .* is not a file the installer downloads/s, 'and the user is told to provide it');
+ok(!-e "$ownDir/.mf4-sylph-version", 'no marker for an incomplete database');
+write_file("$ownDir/my_mags.syldb", "db\n"); write_file("$ownDir/my_mags.tsv", "tax\n");
+($rc, $out, @urls) = sylph_run("$ownDir/my_mags.syldb", "$ownDir/my_mags.tsv", REFRESH => 1);
+is(scalar @urls, 0, 'a database of the user that is there is used, also with --refresh-databases');
+unlike($out, qr/WARNING/, 'without a warning');
+
+my $failDir = "$root/DBfail/sylph/gtdb-r232";
+($rc, $out, @urls) = sylph_run("$failDir/gtdb-r232-c200-dbv2.syl2db", "$failDir/gtdb_r232_metadata.tsv.gz", FAKE_WGET_FAIL => 1);
+is($rc, 0, 'a failed download does not stop the installer');
+is(scalar @urls, 10, 'each file is tried five times');
+like($out, qr/WARNING: the download of https:\/\/faust\S+ failed; continuing without it/, 'and is reported');
+ok(!-e "$failDir/gtdb-r232-c200-dbv2.syl2db", 'a partial download does not get the name of the database');
+ok(!-e "$failDir/.mf4-sylph-version", 'and no marker is written');
+
+($rc, $out, @urls) = sylph_run('', $sylTax);
+like($out, qr/sylph_DB or sylph_taxDB is not set in config\.txt; the sylph database is not installed/,
+	'without sylph_DB in the config nothing is installed');
+is(scalar @urls, 0, 'and nothing is downloaded');
 
 done_testing();

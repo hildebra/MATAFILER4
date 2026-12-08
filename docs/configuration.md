@@ -149,7 +149,7 @@ is extracted again on the next run; the sample is reopened for that, and only it
 `G` step runs again.
 
 The exact `config_DB` keys required for RiboFind, functional profiling,
-MetaPhlAn 4, mOTUs 4, and Protal are listed in the
+MetaPhlAn 4, mOTUs 4, sylph, and Protal are listed in the
 [read-based profiling tutorial](profiling_tutorial.md#2-link-the-databases-in-config_db).
 
 ### Protal database

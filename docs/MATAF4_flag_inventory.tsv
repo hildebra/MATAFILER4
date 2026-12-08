@@ -152,6 +152,7 @@ other tax profilers..	ProtalCores	integer	4	stable	$MFopt{ProtalCores}	CPU cores
 other tax profilers..	ProtalMem	integer	100	stable	$MFopt{ProtalMem}	Total memory in GB requested for a singular or combined Protal job.
 other tax profilers..	protalIgnoreErrors	integer	1	stable	$MFopt{protalIgnoreErrors}	Use the first compatible raw short-read pair, ignore other pair/singleton/BAM streams, or skip an incompatible Protal sample; set to 0 for strict input validation.
 other tax profilers..	profileMOTU2	integer	0	stable	$MFopt{DoMOTU2}	Run mOTUs taxonomic profiling.
+other tax profilers..	profileSylph	integer	0	stable	$MFopt{DoSylph}	1: sylph species profile of each sample's cleaned reads against sylph_DB (GTDB R232 by default), taxonomy by sylph-tax, merged abundance tables.
 other tax profilers..	profileKraken	integer	0	stable	$MFopt{DoKraken}	Run Kraken taxonomic profiling.
 other tax profilers..	profileTaxaTarget	integer	0	deprecated/legacy	$MFopt{DoTaxaTarget}	Deactivated (TaxaTarget unmaintained, database unavailable); a nonzero value stops MATAF4.
 other tax profilers..	estGenoSize	integer	0	stable	$MFopt{DoGenoSizeEst}	estimate average size of genomes in data
