@@ -63,13 +63,15 @@ use Cwd qw(abs_path);
 #     LOGandSUB/interMGSphyloViz.sh for a tree that finished first
 #.59: the tree PDF (MGSTree_visual.R) fills its page: page and fonts scale with the MGS,
 #     a lone very long branch is drawn shortened, labels no longer overlap
+#.60: the strain launcher marks within_phylo as strain output, so a first strain run
+#     (-onlySubmit 0) no longer stops with "Refusing to remove unowned custom output directory"
 
-my $MGSpipelineVersion = 0.59;
+my $MGSpipelineVersion = '0.60'; # a string: as a number it reads "0.6" in output and checkpoints
 # Earlier releases whose checkpoints this release reuses unchanged: each changed only
-# controller steps downstream of the checkpointed stages (0.55: strain launcher;
+# controller steps downstream of the checkpointed stages (0.55, 0.60: strain launcher;
 # 0.56: added the function table stage; 0.58, 0.59: tree drawing), or let a failing
 # stage run (0.57: GTDB sketches).
-my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56 0.57 0.58);
+my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56 0.57 0.58 0.59);
 my $clusterID = 95;
 my %checkpointParameters;
 my %stageCheckpointContract = (
@@ -1007,10 +1009,7 @@ my @strainArguments = (
 );
 push @strainArguments, ('-mosaicLoci', $mosaicCatalogue) if $prepareMosaicLoci;
 push @strainArguments, ('-MGSphylo', $iniTree) if -s $iniTree || $treedep ne "";
-my $ph2Cmd = "mkdir -p "._shell_quote($strainOutD)." || exit 65\n";
-# Keep the configured launcher command raw because it may include environment
-# setup, but quote each controlled argument as one shell word.
-$ph2Cmd .= join(" ", $strain1scr, map { _shell_quote($_) } @strainArguments)."\n";
+my $ph2Cmd = _strain_launcher_command($strainOutD, $strain1scr, @strainArguments);
 
 $ph2Cmd .= "#consider adapting further options: \n#-presortGenes 1700 -maxGenes 500 -MGSminGenesPSmpl 5 -multiGeneSmplMax 0.15 -conspGeneSmplMax 0.05 -tmpD [path]\n";#$outD/between_phylo/phylo/IQtree.treefile\n";
 $ph2Cmd .= "#-minSNPCallQual 20 -GenesPerSpecies 0.1 -GeneLengthMin 0.5 -skipIndels 0 -minSNPDepth 2 -SNPdepthFilterScale 0.1 -SNPindelRangeFilt 5 -SNPadaptiveQual 0.0";
@@ -1385,6 +1384,21 @@ sub _shell_quote {
 	$value = '' unless defined $value;
 	$value =~ s/'/'"'"'/g;
 	return "'$value'";
+}
+
+# The strain launcher job creates within_phylo before strain_within.pl starts.
+# A first run (-onlySubmit 0) clears its output directory for the rebuild, and
+# strain_within.pl clears a custom -outD only when it carries the ownership
+# marker; without it, every first run stopped there. within_phylo belongs to
+# the strain workflow (a clustering redo removes it), so the launcher marks it.
+sub _strain_launcher_command {
+	my ($strainOutD, $strainScript, @arguments) = @_;
+	my $owner = File::Spec->catfile($strainOutD, '.matafiler-strain-workdir');
+	# Keep the configured launcher command raw because it may include environment
+	# setup, but quote each controlled argument as one shell word.
+	return "mkdir -p "._shell_quote($strainOutD)." || exit 65\n"
+		."touch "._shell_quote($owner)." || exit 65\n"
+		.join(" ", $strainScript, map { _shell_quote($_) } @arguments)."\n";
 }
 
 sub _checkpoint_command {

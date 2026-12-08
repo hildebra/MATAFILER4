@@ -329,7 +329,8 @@ my $completionMessage = "";
 #1.66: size retained-MSA recovery jobs on alignment work, not on tree inference
 #1.67: hand buildTree5 only the option groups the job it starts can act on
 #1.68: distinguish extraction pairs, retained MSA samples, and completed outputs
-my $version = 1.68;
+#1.69: a rebuild may clear an empty custom -outD; launchers create it before it can be marked
+my $version = 1.69;
 
 
 my $cmdCall = join(" ", $0, @ARGV) . "\n";
@@ -7634,8 +7635,14 @@ sub assertSafeWorkflowRemoval {
 			$is_default = 1 if $resolved_default eq $compare_target;
 		}
 	}
+	# An empty directory holds nothing to lose. Launchers create the output
+	# directory before this script can mark it as its own.
+	opendir(my $listing, $resolved)
+		or die "Cannot read workflow output directory before removal: $resolved: $!\n";
+	my $is_empty = !grep { $_ ne '.' && $_ ne '..' } readdir $listing;
+	closedir $listing;
 	die "Refusing to remove unowned custom output directory $resolved; expected $owner\n"
-		unless $is_default || -f $owner;
+		unless $is_default || $is_empty || -f $owner;
 }
 
 

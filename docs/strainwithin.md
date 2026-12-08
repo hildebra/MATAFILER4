@@ -18,6 +18,8 @@ Normally `MGS.pl` launches `strain_within.pl` with the catalogue-specific paths 
 
 You need a completed gene catalogue (`-GCd`), a nonempty MGS guide (`-MGS`), a sample metadata map, and completed per-MGS phylogenies or the inputs from which they can be built. The wrapper derives its default output structure from the MGS guide; use `-outD` when resuming an existing strain-workflow directory.
 
+A run with `-onlySubmit 0` rebuilds from scratch and first deletes the output directory. A custom `-outD` is deleted only if it is empty or holds the file `.matafiler-strain-workdir`, which marks it as strain output: `strain_within.pl` writes it into every output directory it uses, and `MGS.pl`'s launcher job (`LOGandSUB/strainMGS.sh`) writes it into `within_phylo` when it creates the folder. Any other directory stops the run with "Refusing to remove unowned custom output directory". Use an empty `-outD`, or create the marker file if the directory holds only earlier strain output.
+
 Start with `-submit 0`. It validates paths and writes planned job commands without submitting them. Re-run the same command with `-submit 1` after reviewing the generated commands and scheduler configuration.
 
 ## Tutorial
