@@ -64,7 +64,8 @@ use Cwd qw(abs_path);
 #.59: the tree PDF (MGSTree_visual.R) fills its page: page and fonts scale with the MGS,
 #     a lone very long branch is drawn shortened, labels no longer overlap
 #.60: the strain launcher marks within_phylo as strain output, so a first strain run
-#     (-onlySubmit 0) no longer stops with "Refusing to remove unowned custom output directory"
+#     (-onlySubmit 0) no longer stops with "Refusing to remove unowned custom output directory";
+#     -SNPcaller CL3 (Clair3) is accepted and forwarded
 
 my $MGSpipelineVersion = '0.60'; # a string: as a number it reads "0.6" in output and checkpoints
 # Earlier releases whose checkpoints this release reuses unchanged: each changed only

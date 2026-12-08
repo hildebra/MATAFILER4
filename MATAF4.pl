@@ -318,7 +318,11 @@ sub createConsSNPandSVs;
 #       assemblies; tables of the old script are extracted again. Empty marker tables are complete (stones),
 #       ContigStats runs without read mapping, zero-gene assemblies pass gene prediction, and members of an
 #       assembly group take turns on its shared ContigStats/ (audit 2026-12-08).
-my $MATFILER_ver = "4.4.0";
+#4.5.0: 08.12.26: tools update. -useFastplong (was -usePorechop) trims long-read adapters with fastplong;
+#       -profileSylph 1 (sylph, GTDB R232); -SNPcaller CL3 (Clair3), -SVcaller 2 (Sniffles2 for long reads);
+#       the ortholog placement uses EPA-ng (RAxML 8 removed); Kraken 1 is removed: -filterHostRds 2 and
+#       -predictEukGenes stop the run. MetaPhlAn 4.3, SemiBin2 2.6.2, MEGAHIT r20261126 in the installer.
+my $MATFILER_ver = "4.5.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

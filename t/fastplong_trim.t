@@ -34,6 +34,7 @@ is(Mods::IO_Tamoc_progs::getProgPaths('fastplong'), 'fastplong', 'the configurat
 my $sourceText = read_file("$root/MATAF4.pl");
 our (%MFconfig, %MFopt, %map, %HDDspace, %runOptions);
 our ($curSmpl, $QSBoptHR, $logDir, $JNUM, $pigzBin);
+our $GTDB_MARKER_EXTRACTOR_VERSION = 'test'; #read by sampleCompletionRequestSignature (Mods::MarkerGenes)
 for my $name (qw(_shell_quote _shell_command complexGunzCpMv discoverSampleInputs
 		longReadTrimPending fastplongTrimCmd seedUnzip2tmp sampleCompletionRequestSignature)) {
 	my ($body) = $sourceText =~ /(^sub \Q$name\E[^\n]*\{.*?^\})/ms;
@@ -91,6 +92,7 @@ sub sampleReadSet { my ($s, $phase, $value) = @_; $readsets{$s}{$phase} = $value
 my $signatureRequest;
 sub completion_request_signature { $signatureRequest = $_[0]; return 'f' x 64; }
 sub _smpl_stats_columns { return ('DIR'); }
+sub current_gtdb_marker_hmms { return {fingerprint => 'test'}; }
 my $runIndex = 0;
 sub run_job { #as a scheduler job: Mods::Subm starts every job script with "set -eo pipefail"
 	my ($cmd) = @_;

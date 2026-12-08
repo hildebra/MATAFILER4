@@ -65,7 +65,8 @@ sub clusterSingleStep;
 
 #declared here (not next to the changelog) so -help can report it without
 #running the main body; the changelog entry for it is further down this file
-our $version = 0.72; #0.72: compressed outputs are BGZF (bgzip)
+our $version = 0.73; #0.73: -SNPcaller CL3 (Clair3) is accepted; Kraken 1 leftovers removed from krakenTax
+#0.72: compressed outputs are BGZF (bgzip)
 #0.71: forwards -funcTables/-funcTablesModules and the FuncAssign checkpoint to MGS.pl for per-MAG function tables (yoke)
 #0.70: -binSpeciesMG defaults to the binner found in the assemblies' Binning/ folders (MGS output in Bin_<binner>/)
 #0.69: the node-local eggnog.db copy reserves its disk space first; without it, the shared data dir

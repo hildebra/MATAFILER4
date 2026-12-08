@@ -42,7 +42,7 @@ my $config = site_config('moved.cfg', $shared);
 my ($status, @values) = config_values($config, qw(hostileDB checkm2DB metPhl2_db motus2_DB));
 is($status, 0, 'configPath.pl reads a site config') or diag("@values");
 is_deeply(\@values, ["$shared/hostile/", "$shared/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd",
-	"$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503", "$shared/mOTUs/db_v4.1"],
+	"$shared/MP4/mpa_vJan26_CHOCOPhlAnSGB_202611", "$shared/mOTUs/db_v4.1"],
 	'the database keys follow the DBDir of the site config, one line per key, without progress output');
 
 {
@@ -88,9 +88,9 @@ is_deeply(\%loc, {
 	HOSTILE_DB => "$shared/hostile",
 	CM2_DIAMOND_DB => "$shared/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd",
 	CM2DB => "$shared/CM2/db_v3",
-	METAPHLAN_DB => "$shared/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503",
+	METAPHLAN_DB => "$shared/MP4/mpa_vJan26_CHOCOPhlAnSGB_202611",
 	MP4DB => "$shared/MP4",
-	METAPHLAN_DB_INDEX => 'mpa_vJan25_CHOCOPhlAnSGB_202503',
+	METAPHLAN_DB_INDEX => 'mpa_vJan26_CHOCOPhlAnSGB_202611',
 	MOTUSDB => "$shared/mOTUs/db_v4.1",
 	GTDBTK_DB => "$shared/MarkerG/GTDB_r226_MGTK/gtdb/r226",
 	SYLPH_DB => "$shared/sylph/gtdb-r232/gtdb-r232-c200-dbv2.syl2db",

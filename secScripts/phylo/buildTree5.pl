@@ -252,7 +252,8 @@ sub writeBuildTreeState;
 sub cleanupLegacyBuildTreeStateFiles;
 sub writeWorkflowHeartbeat;
 sub writeWorkflowFailure;
-my $version = "5.94"; #5.94: compressed inputs, checkpoints and logs are BGZF (bgzip)
+#5.94: compressed inputs, checkpoints and logs are BGZF (bgzip)
+my $version = "5.95"; #5.95: RAxML 8 and MSAProbs removed: -runRAxML is an alias of -runRaxMLng (with -bootstrap), -MSAprogram 0 is rejected
 my %iqtreeValidationCache;
 my %limitedWarningCounts;
 my %limitedWarningLimits;

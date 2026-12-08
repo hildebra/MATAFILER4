@@ -329,7 +329,8 @@ my $completionMessage = "";
 #1.66: size retained-MSA recovery jobs on alignment work, not on tree inference
 #1.67: hand buildTree5 only the option groups the job it starts can act on
 #1.68: distinguish extraction pairs, retained MSA samples, and completed outputs
-#1.69: a rebuild may clear an empty custom -outD; launchers create it before it can be marked
+#1.69: a rebuild may clear an empty custom -outD; launchers create it before it can be marked;
+#      -SNPcaller CL3 (Clair3, -minSNPCallQual 2 by default); -MSAprog 0 (MSAProbs, removed) is rejected
 my $version = 1.69;
 
 

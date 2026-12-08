@@ -152,7 +152,7 @@ is_deeply([glob("$tmp/work/*")], [], 'no temporary file is left');
 
 # -filterHostRds 3: hostile
 $cmd = hostRmBase($r1, $r2, 3, 0, 10, "$tmp/work", '');
-like($cmd, qr{^export HOSTILE_CACHE_DIR=\Q$tmp\E/hostileDB\nhostile clean --fastq1 \Q$r1\E --fastq2 \Q$r2\E --index \Q$tmp\E/hostileDB/human-t2t-hla },
+like($cmd, qr{^export HOSTILE_CACHE_DIR=\Q$tmp\E/hostileDB\nhostile clean --fastq1 \Q$r1\E --fastq2 \Q$r2\E\s+--index \Q$tmp\E/hostileDB/human-t2t-hla },
 	'hostile: the command is built as before');
 
 # the former value 2 builds nothing, and none of these calls asks for a Kraken 1 tool
