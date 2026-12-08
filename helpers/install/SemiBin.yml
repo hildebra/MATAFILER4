@@ -4,7 +4,7 @@ channels:
 - bioconda
 dependencies:
   - python=3.12
-  - semibin=2.6.1
+  - semibin=2.6.2
   # MATAFILER runs SemiBin2 on CPU nodes. Without this pin, a node with a GPU driver gets the CUDA build
   # of PyTorch (4.1 GB download instead of 0.5 GB).
   - pytorch=*=cpu*

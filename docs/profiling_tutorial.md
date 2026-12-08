@@ -32,16 +32,16 @@ Run the installer before configuring the database paths:
 bash helpers/install/installer.sh
 ```
 
-The versions checked against the upstream interfaces on 24 August 2026 are:
+The installed versions are:
 
 | Program | Bundled version | Conda environment | Database used by this tutorial |
 |---|---:|---|---|
-| MetaPhlAn | 4.2.6 | `MF4checkm2` | `mpa_vJan25_CHOCOPhlAnSGB_202503` |
+| MetaPhlAn | 4.3 | `MF4checkm2` | `mpa_vJan26_CHOCOPhlAnSGB_202611` |
 | mOTUs | 4.1.0 | `MF4` | mOTUs marker-gene DB 4.1 |
 | Protal | 0.6.0a (MATAFILER needs 0.7.8 or later, see [configuration](configuration.md#protal-database)) | `MF4` | A compatible Protal full or mini database |
 
-MetaPhlAn 4.2.6 and mOTUs 4.1.0 were the current upstream releases at that
-audit date. See the [MetaPhlAn releases](https://github.com/biobakery/MetaPhlAn/releases)
+MetaPhlAn 4.3 (since MATAF4 4.4.0) and mOTUs 4.1.0 were the current upstream
+releases on 8 December 2026. See the [MetaPhlAn releases](https://github.com/biobakery/MetaPhlAn/releases)
 and [mOTUs releases](https://github.com/motu-tool/mOTUs/releases) when updating
 the pins later.
 
@@ -61,7 +61,7 @@ directory; without it, both tools install their database inside the environment:
 ```bash
 micromamba run -n MF4checkm2 metaphlan --install \
   --db_dir /path/to/DBs/MP4 \
-  --index mpa_vJan25_CHOCOPhlAnSGB_202503
+  --index mpa_vJan26_CHOCOPhlAnSGB_202611
 
 micromamba run -n MF4 motus downloadMGDB \
   -db /path/to/DBs/mOTUs/db_v4.1
@@ -103,7 +103,7 @@ SSUdbFA      [DBDir]/MarkerG/KSGP/v4.0/KSGPv4.0.fasta
 SSUtax       [DBDir]/MarkerG/KSGP/v4.0/KSGP_plus2.tax
 
 # MetaPhlAn: full database prefix, without .pkl or Bowtie2 suffixes
-metPhl2_db   [DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503
+metPhl2_db   [DBDir]/MP4/mpa_vJan26_CHOCOPhlAnSGB_202611
 
 # mOTUs: parent directory which contains db_mOTU/
 motus2_DB    [DBDir]/mOTUs/db_v4.1
@@ -255,7 +255,15 @@ SAM to MetaPhlAn 4.2 using `--input_type sam`, `--nreads`, `--db_dir`, and
 `--index`. Unclassified-abundance estimation is already the MetaPhlAn 4.2
 default. The removed `--add_viruses` and `--unclassified_estimation` options are
 not sent to 4.2. MATAFILER retains its older branch for MetaPhlAn 3 and 4.0/4.1,
-but the installer and this tutorial target 4.2.6.
+but the installer and this tutorial target 4.3.
+
+The 4.3 database (`mpa_vJan26_CHOCOPhlAnSGB_202611`) has 71,511 prokaryotic
+SGBs (vJan25: 58,331) and reports eukaryotes as eukaryotic genome bins
+(`t__EGB<id>`; 5,348 fungal and 687 protist bins) instead of the earlier
+eukaryote markers. Profiles made with vJan25 and vJan26 are not comparable:
+profile all samples of a study with one database. A sample that already has
+its `<sample>.MP2.sto` marker keeps its vJan25 profile, so remove those markers
+and profiles to redo a study with the new database.
 
 ### mOTUs 4
 
@@ -330,7 +338,7 @@ clean the reads again.
 
 ## Troubleshooting checks
 
-- If MetaPhlAn reports an unknown option, confirm version 4.2.6 and inspect the
+- If MetaPhlAn reports an unknown option, confirm version 4.2 or later and inspect the
   generated `LOGandSUB/metaPhl4.sh` for `--db_dir`, not `--bowtie2db`.
 - If mOTUs reports that `-o` is required, an older generated job script is being
   reused; regenerate/resubmit the profiling job with the current `MATAF4.pl`.
