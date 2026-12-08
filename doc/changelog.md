@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-08 — MGS 0.59: the between-MGS tree PDF fills its page
+
+- **Problem:** in `between_phylo/phylo/IQtree_allsites.pdf` of a 439-MGS run the trees were small and centred, and the labels too big: they overlapped into a black ring. `MGSTree_visual.R` drew on R's default 7 × 7 in page with fixed font sizes, a four-column legend below the tree took a quarter of the height, and `xlim` added 55-110% empty radius. The single archaeal MGS (MGS.163) sat on a branch twice as deep as any bacterium, so the 438 bacteria were squeezed into the inner third of the circle. Page 3's clade names overlapped where small phyla were neighbours, and on page 1 the branches of mixed clades formed an "NA" legend entry.
+- **Fix:** the page grows with the number of MGS (square side 0.62 × √n in, 8-40 in; 13 in for 440 MGS) with the legend at the right. Tip labels sit on one ring just outside the tips, with light dotted guides, at the font that fills the arc each MGS gets (about 4.5 pt for 440 MGS), and the tree radius leaves room for the longest label, measured with the PDF device's font metrics. Each page-3 phylum name is at most as tall as the space up to its neighbouring name; names that would need less than 3 pt are left out, smallest clades first. Branches reaching beyond 1.3 × the 95% quantile of tip depths are shortened to that depth and drawn dashed; the caption says how many and how the tree was rooted. Internal branches whose tips all belong to one phylum take its colour, others are grey. Titles say "Phylogeny of the MGS" (R's PDF device prints a hyphen as a long minus sign).
+- **Checkpoints of MGS 0.54-0.58 stay valid in 0.59.**
+- **Existing runs:** delete `between_phylo/phylo/IQtree_allsites.pdf` and rerun `MGS.pl` to redraw it, or run `Rscript secScripts/R_scripts/MGSTree_visual.R Annotation/Abundance/MGS.matL7.txt between_phylo/phylo/IQtree_allsites.treefile out.pdf` in `MF4checkm2`.
+- Docs: `docs/outputs.md` (`IQtree_allsites.pdf`), `docs/flag_reference.md` (MGS version).
+- Tests: new `t/mgs_tree_visual.t` draws a 30-MGS tree with one long archaeal branch (three pages, smallest page size) and checks the layout helpers: only the archaeal branch is shortened, and its tip then ends among the others; the other depths are kept; a tree without long branches is unchanged; tip labels fit the page, start inside the scale and do not overlap for 12, 439 and 3000 MGS; neighbouring clade names never overlap. It needs an Rscript with ggtree (`MF4_TEST_RSCRIPT`) and skips otherwise. Checked by hand on the 439-MGS tree of the run above and on random trees of 12, 60 and 2000 MGS.
+
 ## 2026-12-08 — MATAF4 4.4.0: native GTDB marker genes; ContigStats and gene prediction fixes (audit 2026-12-08)
 
 Fixes findings 1-5 of `docs/audits/2026-12-08/report.md`.

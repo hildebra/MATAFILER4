@@ -61,13 +61,15 @@ use Cwd qw(abs_path);
 #.58: the between-MGS tree job (between_phylo/btw<set>tree.sh) draws the tree PDF itself once
 #     the MGS abundance table is ready; btw<set>treeViz.sh beside it replaces
 #     LOGandSUB/interMGSphyloViz.sh for a tree that finished first
+#.59: the tree PDF (MGSTree_visual.R) fills its page: page and fonts scale with the MGS,
+#     a lone very long branch is drawn shortened, labels no longer overlap
 
-my $MGSpipelineVersion = 0.58;
+my $MGSpipelineVersion = 0.59;
 # Earlier releases whose checkpoints this release reuses unchanged: each changed only
 # controller steps downstream of the checkpointed stages (0.55: strain launcher;
-# 0.56: added the function table stage; 0.58: tree drawing), or let a failing stage run
-# (0.57: GTDB sketches).
-my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56 0.57);
+# 0.56: added the function table stage; 0.58, 0.59: tree drawing), or let a failing
+# stage run (0.57: GTDB sketches).
+my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56 0.57 0.58);
 my $clusterID = 95;
 my %checkpointParameters;
 my %stageCheckpointContract = (
@@ -1331,7 +1333,7 @@ sub _checkpoint_valid_for_compatible_release {
 
 	# Releases in %compatibleCheckpointReleases changed only downstream
 	# controller steps (0.55: strain launcher, commit 458fc6a; 0.56: function
-	# tables; 0.58: tree drawing) or let a failing stage run (0.57: GTDB-Tk skani sketches).
+	# tables; 0.58, 0.59: tree drawing) or let a failing stage run (0.57: GTDB-Tk skani sketches).
 	# Preserve their JSON checkpoints when every biological parameter
 	# and recorded output still matches. No older, future, or empty legacy
 	# checkpoint is accepted.
