@@ -56,12 +56,14 @@ use Cwd qw(abs_path);
 #.55: enter tree-only strain resume only after durable Phase-I completion
 #.56: per-MAG function tables for every MGS with yoke (-funcTables), after the MGS and the
 #     catalogue annotations are final
+#.57: GTDB-Tk gets one skani sketch folder per data path (sketches from another
+#     GTDBtk_DB path crashed classify_wf); GTDBTK_DATA_PATH also in an active MF4gtdbtk
 
-my $MGSpipelineVersion = 0.56;
+my $MGSpipelineVersion = 0.57;
 # Earlier releases whose checkpoints this release reuses unchanged: each changed only
 # controller steps downstream of the checkpointed stages (0.55: strain launcher;
-# 0.56: added the function table stage).
-my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55);
+# 0.56: added the function table stage), or let a failing stage run (0.57: GTDB sketches).
+my %compatibleCheckpointReleases = map { $_ => 1 } qw(0.54 0.55 0.56);
 my $clusterID = 95;
 my %checkpointParameters;
 my %stageCheckpointContract = (
@@ -1336,7 +1338,8 @@ sub _checkpoint_valid_for_compatible_release {
 
 	# Releases in %compatibleCheckpointReleases changed only downstream
 	# controller steps (0.55: strain launcher, commit 458fc6a; 0.56: function
-	# tables). Preserve their JSON checkpoints when every biological parameter
+	# tables) or let a failing stage run (0.57: GTDB-Tk skani sketches).
+	# Preserve their JSON checkpoints when every biological parameter
 	# and recorded output still matches. No older, future, or empty legacy
 	# checkpoint is accepted.
 	my $manifest = read_checkpoint($file) or return 0;

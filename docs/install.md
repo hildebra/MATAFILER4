@@ -344,6 +344,16 @@ and `configure` points `GTDBtk_DB` there. Data extracted by an earlier version o
 (`gtdb/release226`) is linked under that name. `configure` also warns when the GTDB-Tk in
 `MF4gtdbtk` cannot use the release.
 
+GTDB-Tk 2.5 and later compare genomes with skani against sketches of the reference genomes.
+MATAFILER4 keeps these sketches in `GTDBtk_skani` (`[DBDir]/GTDBtk/Skani/`), one folder per
+GTDB-Tk version and `GTDBtk_DB` path, named like `GTDB_2.6_r226_1a2b3c4d/`; the file
+`GTDB_2.6_r226_1a2b3c4d.datapath` beside it holds the data path. The first GTDB-Tk run with a
+new version or data path sketches the references again. Sketches contain the reference paths
+they were made from, and GTDB-Tk stops with `'NoneType' object has no attribute 'startswith'`
+when they differ from the current data path (also when one path is a link to the other).
+Folders of paths no longer used can be removed, e.g. the `GTDB_2.6/` of MGS 0.56 and earlier,
+unless another installation that shares the `DBDir` still uses them.
+
 The temporary download directory passed with `-t` can be removed after the database has been extracted and configured. See:
 
 ```bash

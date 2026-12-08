@@ -9,6 +9,7 @@ use Mods::GenoMetaAss qw(systemW);
 use Mods::GTDBTaxonomy qw(merge_gtdb_summaries);
 use File::Path qw(make_path remove_tree);
 use File::Temp qw(tempdir);
+use Digest::MD5 qw(md5_hex);
 
 
 #my $COND = getProgPaths("CONDA"); #source conda..
@@ -50,15 +51,20 @@ for my $oldOutput ($summaryOut, $taxonomyOut) {
 
 
 
-if ($GTDBtkBin =~ m/ activate /){
-	$GTDBtkBin =~ s/activate (\S+)/activate $1\nexport GTDBTK_DATA_PATH=$GTDBtkDB\n/;
+# getProgPaths() places environment setup on the lines before the executable.
+my $GTDBtkSetup = "";
+if ($GTDBtkBin =~ /\A(.*\n)([^\n]+)\z/s) {
+	($GTDBtkSetup, $GTDBtkBin) = ($1, $2);
 }
+# Export after the whole setup, not inside it: the env: prologue activates MF4gtdbtk only
+# when it is not active yet, and activating it sets the conda package's own GTDBTK_DATA_PATH.
+$GTDBtkSetup .= "export GTDBTK_DATA_PATH=$GTDBtkDB\n";
 
 
 #get GTDBtk version
 #bash: the env: prologue of getProgPaths uses [[ ]], which /bin/sh (dash) lacks
 my $verSt = "";
-if (open(my $vfh, '-|', 'bash', '-c', "$GTDBtkBin --version")) {
+if (open(my $vfh, '-|', 'bash', '-c', "$GTDBtkSetup$GTDBtkBin --version")) {
 	local $/; $verSt = <$vfh> // ""; close($vfh);
 }
 die "Could not run GTDB-Tk version command\n" if $? != 0;
@@ -78,21 +84,14 @@ my $cmd = "";
 #--scratch_dir $tmpD 
 #$cmd .= "export GTDBTK_DATA_PATH=$GTDBtkDB\n";
 
-# getProgPaths() places environment setup on the lines before the executable.
-# Run that setup before asking mash for its version: mash is installed only in
-# the GTDB-Tk environment on standard installations.
-my $GTDBtkSetup = "";
-if ($GTDBtkBin =~ /\A(.*\n)([^\n]+)\z/s) {
-	($GTDBtkSetup, $GTDBtkBin) = ($1, $2);
-}
-
 my $DBsaveArg="" ;my $hook = "";
 if ($GTDBtkMash ne "" && $GTDBver >= 2.1 && $GTDBver < 2.5){ #for newer GTDBtk versions not supported
+	#the setup runs first in the job: mash is installed only in the GTDB-Tk environment
 	$DBsaveArg = "--mash_db $GTDBtkMash/\$MVERSION/";
 	$hook = "MVERSION=\$(mash --version | grep -oE '[0-9]+(\\.[0-9]+)+' | head -n1)\n";
 	$hook .= "test -n \"\$MVERSION\"\n";
 } elsif ($GTDBtkskani ne "" && $GTDBver >= 2.5){
-	$DBsaveArg  = "--skani_sketch_dir $GTDBtkskani/GTDB_${GTDBver}/ ";
+	$DBsaveArg  = "--skani_sketch_dir ".skaniSketchDir($GTDBtkskani, $GTDBver, $GTDBtkDB)." ";
 }
 
 $cmd .= $GTDBtkSetup;
@@ -109,5 +108,31 @@ my $taxonomyRows = merge_gtdb_summaries(\@summaries, $summaryOut, $taxonomyOut);
 print "Published $taxonomyRows GTDB taxonomy assignments\n";
 systemW "tar -zcvf $refMGd/GTDBtk.tar.gz $oDir";
 remove_tree($runD) if -d $runD;
+
+# skani sketches keep the reference paths under GTDBTK_DATA_PATH as they were when sketched,
+# and GTDB-Tk maps skani's hits back to genomes by exact path text. Sketches made under another
+# data path (gtdb/release226 before MATAF4 4.2.4, gtdb/r226 since; a symlink does not help)
+# crash classify_wf with "'NoneType' object has no attribute 'startswith'". GTDB-Tk reuses a
+# sketch folder by its file names alone, so each GTDB-Tk version and data path gets its own.
+sub skaniSketchDir {
+	my ($base, $ver, $dataPath) = @_;
+	$base =~ s{/+\z}{};
+	my $release = "";
+	if (open(my $mfh, '<', "$dataPath/metadata/metadata.txt")) {
+		while (<$mfh>) {
+			if (/^\s*VERSION_DATA\s*=\s*(\S+)/) { $release = "_$1"; last; }
+		}
+		close($mfh);
+	}
+	my $dir = "$base/GTDB_${ver}${release}_".substr(md5_hex($dataPath), 0, 8);
+	# The data path is noted beside the folder: GTDB-Tk refuses a sketch folder with other files.
+	my $note = "$dir.datapath";
+	if (!-e $note) {
+		make_path($base, {error => \my $mkErr});
+		if (open(my $nfh, '>', $note)) { print $nfh "$dataPath\n"; close($nfh); }
+		else { warn "Cannot write $note: $!\n"; }
+	}
+	return "$dir/";
+}
 
 #transfer files

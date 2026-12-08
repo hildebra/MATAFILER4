@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-08 — MGS 0.57: GTDB-Tk gets one skani sketch folder per data path
+
+- **Problem:** the GTDB-Tk job of an MGS run (`GTDB.sh`, GTDB-Tk 2.6.1, R226) stopped after the skani search with `AttributeError: 'NoneType' object has no attribute 'startswith'` in `canonical_gid`. `taxPerMGS_gtdb.pl` passed `--skani_sketch_dir [DBDir]/GTDBtk/Skani/GTDB_2.6/`, a folder named only after the GTDB-Tk version. Its sketches had been made while `GTDBtk_DB` was `gtdb/release226`; since MATAF4 4.2.4/4.2.5 it is `gtdb/r226`. Sketches keep the reference paths they were made from, and GTDB-Tk maps skani's hits back to genomes by exact path text, built from the current `GTDBTK_DATA_PATH`, so every hit became `None`. GTDB-Tk reuses a sketch folder when it holds the three skani files and checks nothing else. Also, `GTDBTK_DATA_PATH` was exported inside the `env:` prologue's activation branch, so a job started in an active `MF4gtdbtk` ran with the environment's own data path instead of `GTDBtk_DB`.
+- **Fix:** the sketch folder is named by GTDB-Tk version, GTDB release and a digest of the `GTDBtk_DB` path (`GTDB_2.6_r226_<8 hex>/`), with the path noted beside it in `<folder>.datapath` (GTDB-Tk refuses other files inside the folder). A changed data path gets new sketches on its first run. `GTDBTK_DATA_PATH` is exported after the environment setup, for the version probe and the run.
+- **Checkpoints of MGS 0.54-0.56 stay valid in 0.57.**
+- **Existing runs:** rerun the same command. The first GTDB-Tk job sketches the references again (once per GTDB-Tk version and data path). The old `[DBDir]/GTDBtk/Skani/GTDB_2.6/` can be removed unless another installation sharing the `DBDir` still uses `gtdb/release226`.
+- Docs: `docs/install.md` (GTDB-Tk skani sketches), `docs/flag_reference.md` (MGS version).
+- Tests: new `t/gtdb_skani_sketch.t` runs `taxPerMGS_gtdb.pl` with a stand-in `gtdbtk` (configured data path in an active `MF4gtdbtk`; folder name; path note beside the folder; a moved data path gets its own folder; the same path reuses it).
+
 ## 2026-12-07 — MATAF4 4.3.8: -rmSmplLocks keeps the locks of this run's own jobs
 
 - **Problem:** after 4.3.7, the 355-sample run submitted the binning of group 23BR142 seven times within a minute (job `Bin276`, all with the script `mMUCO54s9/LOGandSUB/BinnerSC.sh`). With `-loopTillComplete`, the next pass starts once at most `-loopTillCompleteActiveJobs` (3) of the previous pass's jobs are executing; a pass that submitted only the binning job was followed at once by the next. The sample lock, which records that job, should make the next pass skip the sample. But `-rmSmplLocks 1` removed every lock on every pass, including those this run had just written, so each pass submitted the binning again. This applies to any job of a loop run with `-rmSmplLocks 1`, which MATAF4 also sets by itself when the user has no jobs in the queue at start.
