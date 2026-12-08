@@ -43,7 +43,6 @@ compareHybridAssemblies_scr	perl [MFLRDir]/secScripts/assemblies/compare_hybrid_
 sizFilt_scr	perl [MFLRDir]/secScripts/assemblies/sizeFilterFas.pl
 buildTree_scr	perl [MFLRDir]/secScripts/phylo/buildTree5.pl	env:MF4phylo
 sizSplit_scr	[MFLRDir]/secScripts/assemblies/splitFNAbyLength.pl
-contigKgdSplit_scr	[MFLRDir]/secScripts/assemblies/sortCtgKingdom.pl
 contigKgdSplit_scr2	[MFLRDir]/secScripts/assemblies/sortCtgKingdom2.pl
 calcGC_scr	perl [MFLRDir]/secScripts/composition/calcGC.pl
 extre100_scr	perl [MFLRDir]/secScripts/GC/extrAllE100GC.pl
@@ -56,7 +55,6 @@ mrgMiTag_scr	[MFLRDir]/secScripts/miTag/miTagTaxTable.pl
 mrgMOUT2_scr	perl [MFLRDir]/secScripts/composition/mrgMotu2.pl
 FMGrwk_scr	perl [MFLRDir]/secScripts/assemblies/FMG_rwk.pl
 mp3Prs	perl [MFLRDir]/secScripts/functions/parseMP3.pl
-unsplitKrak_scr	perl [MFLRDir]/secScripts/composition/unsplit_krak.pl
 specIGC_scr	perl [MFLRDir]/secScripts/GC/annotateMGwSpecIs3.pl
 MG_LCA_scr	perl [MFLRDir]/secScripts/GC/MG_LCA.pl
 clusterMGS_scr	perl [MFLRDir]/secScripts/MGS/clusterMAGs.pl
@@ -96,7 +94,6 @@ protal	protal
 protalProfileUtils	protal_profile_utils
 metPhl2	metaphlan	env:MF4checkm2
 metPhl2Merge	merge_metaphlan_tables.py	env:MF4checkm2
-#kraken	kraken
 kraken2	kraken2
 hostile	hostile
 hostileDB	[DBDir]/hostile/	#installer.sh downloads it here (DBDir default: $MF4DIR/data/DBs/)
@@ -198,7 +195,7 @@ fasterq-dump	fasterq-dump
 vdb-validate	vdb-validate
 rsync	rsync
 trimomatic	[MFLRDir]/bin/trimmomatic-0.36.jar
-porechop	porechop
+fastplong	fastplong	#-useFastplong: adapter trimming of long reads
 bzip2	bzip2
 #tabix	tabix
 
@@ -360,7 +357,6 @@ growthP
 kaijuDir
 kaiju	kaiju
 kaiju_addTaxonNames	kaiju-addTaxonNames
-kraken	kraken
 lambdaIdx	lambda_indexer
 maxBin
 microCens

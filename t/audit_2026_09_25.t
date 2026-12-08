@@ -112,8 +112,6 @@ like($main, qr/genePredictions\(\$refDB\[\$i\],\$gpDir,/,
 	'secondary-reference gene prediction runs in a private subdirectory (genePredictions wipes its outDir)');
 like($main, qr/smplName => join\(",",\@bamBaseNameS\)/,
 	'secondary mapping names one intermediate BAM per reference');
-like($main, qr/\} elsif \(\$porechopFlag && \$is3rdGen\)\{/,
-	'porechop only runs for long-read samples whose staged path is recorded');
 like($main, qr/getRgStr\(\$outNms\[0\]/, 'the read group uses a single output name');
 like($main, qr/symlink\(\$refAbs, "\$bwt2outDl\/\$bwt2Name\[\$i\]\.fa"\)/,
 	'secondary-mapping SNP calling finds the reference under <name>.fa');

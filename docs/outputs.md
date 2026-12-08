@@ -410,7 +410,7 @@ Common taxonomic outputs include:
 | Output | Meaning |
 |---|---|
 | `GTDBmg` or `GTDBmg_MGS` | GTDB-marker-gene-derived taxonomy outputs; some older files may be deprecated depending on the current workflow. |
-| `krak*` | Kraken/Kraken2-derived taxonomic summaries. |
+| `krak*` | Kraken2-derived taxonomic summaries. |
 | `specI*` | specI-style marker-gene taxonomic summaries, historically used in MATAFILER. |
 | `MGS.matL*.txt` | MGS-based abundance matrices by taxonomic level, in current MGS workflows. |
 

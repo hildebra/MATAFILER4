@@ -76,7 +76,6 @@ URE_path_DB	[DBDir]/Funct/URE/
 
 # Optional database locations populated by site/user configuration.
 Kaiju_path_DB
-Kraken_path_DB
 GTDBtk_mash	[DBDir]/MarkerG/GTDB_r207v2_MF/gtdb/mashD
 
 transpeptidaseHMM_DB	[DBDir]/HMMs/Transpeptidase.hmm

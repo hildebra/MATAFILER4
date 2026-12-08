@@ -4,7 +4,7 @@ channels:
   - https://repo.prefix.dev/bioconda
 # Main environment: everything MATAF4.pl, geneCat.pl and MGS.pl run without an "env:" config prefix,
 # plus MetaBAT2/canopy (formerly MF4binners) and mOTUs (formerly MF4motus).
-# Versions checked with a dry-run solve (micromamba 2.9, 2026-11-29).
+# Versions checked with a dry-run solve (micromamba 2.9, 2026-12-08).
 dependencies:
 #MF specific programs (MATAFILER itself uses the copies in bin/, see Mods/config_internal.txt)
   - sdm>=3.63 # sdm 3.67 needs HTSlib 1.25, which delly and MetaBAT2 have no builds for yet
@@ -42,7 +42,8 @@ dependencies:
   - minibwa=0.7
   - flash=1.2.11
   - nxtrim=0.4.3
-  - porechop=0.2.4
+  # long-read adapter trimming (-useFastplong); replaced Porechop 0.2.4, unmaintained since 2018
+  - fastplong=0.7.1
   - spades=4.3.0
   # Bioconda has no newer MEGAHIT than 1.2.9. installer.sh (ensure_megahit) builds the newer upstream
   # release from source over this package, with the C++ compiler, cmake and make listed further down.

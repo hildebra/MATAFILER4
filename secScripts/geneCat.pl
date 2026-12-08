@@ -2618,7 +2618,6 @@ sub collateGenes(){
 
 sub krakenTax{
 	my ($GCd,$tmpD,$NC) = @_;
-	#my $krkBin = getProgPaths("kraken2");#"/g/scb/bork/hildebra/DB/kraken/./kraken";
 	my $krk2Bin = getProgPaths("kraken2");
 	my $oriKrakDir = getProgPaths("Kraken2_path_DB");
 	my $ete3taxid = getProgPaths("taxid2tax_scr");
@@ -2626,27 +2625,18 @@ sub krakenTax{
 	my $outD = $GCd."/Anno/Tax/";
 	make_path($outD) unless -d $outD;
 	make_path($tmpD) unless -d $tmpD;
-	my @thrs = (0.01,0.02,0.04,0.06,0.1,0.2,0.3);
 	my $geneFNA = "$GCd/$primaryClusterFNA";
-	#my $curDB = "$oriKrakDir/minikraken_2015";
 	my $curDB = "$oriKrakDir/$miniDB";
 	#die $curDB."\n";
-	#kraken1
-	#my $cmd .= "$krkBin --preload --threads $NC --fasta-input  --db $curDB  $geneFNA >$tmpD/rawKrak.out\n";
 	#kraken2
 	#--use-names --use-mpa-style --report $tmpD/rawKrak.rep
 	my $cmd = "";
-	my $krak1= 1;	if ($krk2Bin ne ""){ $krak1=0; }
-	#only configured for kraken2
 	my $awkBin = getProgPaths("awk");
 	$cmd .= "$krk2Bin --threads $NC --db " . _shell_quote($curDB) . ' ' . _shell_quote($geneFNA)
 		. ' --confidence 0.0 | ' . $awkBin . q! 'BEGIN { FS=OFS="\t" } $1 == "C" { print $2, $3 }' > !
 		. _shell_quote("$outD/krak2.out.part") . "\n";
 
 	#die "$cmd\n";
-	#for (my $j=0;$j< @thrs;$j++){
-	#	$cmd .= "$krkBin-filter --db $curDB  --threshold $thrs[$j] $tmpD/rawKrak.out | $krkBin-translate --mpa-format --db $curDB > $outD/krak_$thrs[$j]".".out\n";
-	#}
 	print "Starting kraken assignments of the gene catalog\n";
 	unless (-e "$outD/krak2.out") {
 		systemW $cmd;
@@ -2693,18 +2683,6 @@ sub krakenTax{
 		close O;
 	}
 	#die "$strings\n";
-	if (0){ #kraken1
-		for (my $j=0;$j< @thrs;$j++){
-			open I,"<$outD/krak_$thrs[$j].out" or die "could not find file $outD/krak_$thrs[$j].out";
-			open O,">$outD/krak_$thrs[$j].txt" or die "could not open file $outD/krak_$thrs[$j].txt";
-			while(<I>){
-				chomp;
-				s/\|/;/g;
-				print O $_."\n";
-			}
-			close I;close O;
-		}	
-	}
 	$cmd = "$rareBin sumMat -i $GCd/$countMatrixF.gz -o $outD/krak.mat -t $NC -refD $krakTaxFile $rtkFunDelims \n";
 	if (-s $krakTaxFile) {
 		systemW $cmd;

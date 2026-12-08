@@ -38,6 +38,7 @@ becomes invisible to users.
 - `MATAF4.pl` accepts `-Binner`, `-MetaBat2` and `-binSpeciesMG` as aliases for the sample-level binning option.
 - `-profileMetaphlan3` remains a compatibility alias for `-profileMetaphlan`.
 - `-profileProtal 1` keeps each sample's profile (`<sample>/Tax/Protal/profiles/`) and merges them under `pseudoGC/protal/`; the SAM is deleted. `-profileProtal 2` also keeps each sample's SAM (`<sample>/Tax/Protal/<sample>.sam.zst`) and builds the cohort's strain MSAs from them in a run over the complete mapped cohort; switching from `1` to `2` aligns the samples again for their SAMs. Downloaded (ENA/SRA) samples get a Protal job each, also in assembly groups; local samples are aligned together in batch map jobs (`-protalBatchSize`). Protal profiles every library of one kind of reads (paired-end, single-end, PacBio or ONT) and skips samples with none; `-protalIgnoreErrors 0` stops instead of leaving any primary reads out.
+- `-useFastplong 1` runs [fastplong](https://github.com/OpenGene/fastplong) in the staging job (`UNZP.sh`) on every single-end FASTQ of a sample whose `SeqTech` is `ONT` or `PB`. fastplong detects the adapters in each file, trims them at both read ends and splits reads that carry an adapter inside; its quality and length filters are off, because sdm filters the reads afterwards. Its report of each file is kept as `LOGandSUB/fastplong.lib<N>.json`. Samples of another `SeqTech` in the same map are staged as without the option, support reads (`SupportReads`) are not trimmed, and an `ONT`/`PB` sample with read pairs stops the run. Reads that come without adapters need no trimming: PacBio HiFi reads from `ccs`/`lima`, or ONT reads whose basecaller already trimmed them.
 - The strain workflow entry points are named `strain_within.pl` and `strain_within_2.2.pl` in the repository; spellings without underscores are not repository filenames.
 - `buildTree5.pl` accepts `-aa` for the amino-acid FASTA input; the older comment spelling `-faa` is not a parsed flag.
 - `geneCat.pl -MGset` and `MGS.pl -MGset` are constrained in source to `GTDB` or `FMG`.
@@ -104,7 +105,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-usePorechop` | integer | `0` | stable | adapter rm for Nanopore.. should actually be automatically with newer sdm (not implemented) |
+| `-useFastplong`, `-usePorechop` | integer | `0` | stable | 1: fastplong trims the adapters of long reads (ONT, PacBio; single-end FASTQ) while they are staged, before sdm filters them. `-usePorechop` is the former name; Porechop is no longer used. |
 | `-inputFQregex1` | string | `'.*1\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 1 in input fastq files |
 | `-inputFQregex2` | string | `'.*2\.f[^\.]*q\.gz$'` | stable | regex for detecting read pair 2 in input fastq files |
 | `-inputFQregexSingle` | string | `""` | stable | regex for detecting single end reads in input fastq files |
@@ -117,7 +118,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-ProbRdFilter` | integer | `1` | stable | Enable probabilistic SDM read filtering. |
 | `-pairedReadInput` | integer | `-1` | stable | determines if read pairs are expected in each in dir |
 | `-inputReadLengthSuppl` | integer | `5000` | stable | Default supplementary-read length used for planning. |
-| `-filterHostRds`, `-filterHumanRds` | integer | `0` | stable | 0: no, 1: kraken2, 3: hostile. 2 (kraken1) is no longer supported and aborts. |
+| `-filterHostRds`, `-filterHumanRds` | integer | `0` | stable | 0: no host filtering, 1: Kraken2, 3: hostile. Any other value stops the run at startup; 2 was Kraken 1, which was removed. |
 | `-filterHostKrak2DB` | string | `""` | stable | customize host org to filter (e.g. human, chicken ..) |
 | `-filterHostKr2Conf` | string | `0.01` | stable | Kraken2 confidence threshold for host assignment. |
 | `-filterHostKr2Quick` | string | `` | stable | Kraken2 quick-mode option for host filtering. |
@@ -172,7 +173,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-predictEukGenes` | integer | `0` | stable | severely limits total predicted gene amount (~25% of total genes) |
+| `-predictEukGenes` | integer | `0` | deprecated/legacy | Deactivated: the step split the contigs into bacteria and eukaryotes with Kraken 1, which was removed; a nonzero value stops MATAF4 at startup. |
 | `-kmerPerGene` | integer | `0` | stable | calculate kmer frequencies for each gene instead of per scaffold |
 | `-genePredGZenforce` | integer | `1` | stable | Require the canonical compressed gene-prediction outputs. |
 | `-rewriteGenePred` | integer | `0` | stable | Remove and rebuild gene predictions and dependent statistics. |
@@ -326,7 +327,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 ## Legacy flag names
 
-`MATAF4.pl` parses 171 options under 182 accepted names (aliases included); every one is listed above. Option-like strings found in [`manual_legacy.md`](manual_legacy.md) that `MATAF4.pl` does **not** accept belong to `geneCat.pl`, `MGS.pl`, `strain_within.pl` or `buildTree5.pl`, or have been removed. Look them up in the sections below before using them.
+`MATAF4.pl` parses 178 options under 190 accepted names (aliases included); every one is listed above. Option-like strings found in [`manual_legacy.md`](manual_legacy.md) that `MATAF4.pl` does **not** accept belong to `geneCat.pl`, `MGS.pl`, `strain_within.pl` or `buildTree5.pl`, or have been removed. Look them up in the sections below before using them.
 
 Removed with no replacement: `-useTrimomatic` (superseded by `-filterAdapters`), `-rmRawRds` (superseded by `-reduceScratchUse`), `-profileMetaphlan2` (use `-profileMetaphlan`), `-binSpeciesMG` as a separate binner switch (now an alias of `-Binner`).
 

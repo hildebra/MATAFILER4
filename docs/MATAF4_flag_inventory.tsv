@@ -35,7 +35,7 @@ file strucuture	globalTmpDir	string	""""""	stable	$sharedTmpDirP	absolute path t
 file strucuture	nodeTmpDir	string	""""""	stable	$nodeTmpDirBase	absolute path to tmp dir on local HDD of each executing node
 file strucuture	nodeHDDspace	string	30	stable	$MFconfig{nodeHDDspace}	HDD tmp space to be requested for each node (in Gb). Some systems don't support this
 file strucuture	legacyFolders	integer	0	stable	$MFconfig{oldStylFolders}	legacy option, controls if output folders will use the read dir as name (1) or the name in the mapping file (0). Default=0
-preprocessing (cleaning reads etc)	usePorechop	integer	0	stable	$MFopt{usePorechop}	adapter rm for Nanopore.. should actually be automatically with newer sdm (not implemented)
+preprocessing (cleaning reads etc)	useFastplong,usePorechop	integer	0	stable	$MFopt{useFastplong}	fastplong trims the adapters of long reads (ONT, PacBio) before sdm; -usePorechop is the former name (Porechop was replaced)
 preprocessing (cleaning reads etc)	inputFQregex1	string	'.*1\.f[^\.]*q\.gz$'	stable	$MFconfig{rawFileSrchStr1}	regex for detecting read pair 1 in input fastq files
 preprocessing (cleaning reads etc)	inputFQregex2	string	'.*2\.f[^\.]*q\.gz$'	stable	$MFconfig{rawFileSrchStr2}	regex for detecting read pair 2 in input fastq files
 preprocessing (cleaning reads etc)	inputFQregexSingle	string	""""""	stable	$MFconfig{rawFileSrchStrSingl}	regex for detecting single end reads in input fastq files
@@ -48,7 +48,7 @@ preprocessing (cleaning reads etc)	mergeReads	integer	0	stable	$MFopt{doReadMerg
 preprocessing (cleaning reads etc)	ProbRdFilter	integer	1	stable	$MFopt{sdmProbabilisticFilter}	Enable probabilistic SDM read filtering.
 preprocessing (cleaning reads etc)	pairedReadInput	integer	-1	stable	$MFconfig{readsRpairs}	determines if read pairs are expected in each in dir
 preprocessing (cleaning reads etc)	inputReadLengthSuppl	integer	5000	stable	$MFconfig{defaultReadLengthX}	Default supplementary-read length used for planning.
-preprocessing (cleaning reads etc)	filterHostRds,filterHumanRds	integer	0	stable	$MFopt{humanFilter}	0: no, 1:kraken2, 2: kraken1, 3:hostile
+preprocessing (cleaning reads etc)	filterHostRds,filterHumanRds	integer	0	stable	$MFopt{humanFilter}	0: no, 1:kraken2, 3:hostile (2 was Kraken 1: removed, stops the run)
 preprocessing (cleaning reads etc)	filterHostKrak2DB	string	""""""	stable	$MFopt{filterHostDB1}	customize host org to filter (e.g. human, chicken ..)
 preprocessing (cleaning reads etc)	filterHostKr2Conf	string	0.01	stable	$MFopt{krakHostConf}	Kraken2 confidence threshold for host assignment.
 preprocessing (cleaning reads etc)	filterHostKr2Quick	string		stable	$MFopt{filterHostKr2QuickMode}	Kraken2 quick-mode option for host filtering.
@@ -82,7 +82,7 @@ binning	redoEmptyBins	integer	0	internal/advanced	$MFopt{BinnerRedoEmpty}	debug 
 binning	redoBinning	integer	0	stable	$MFopt{BinnerRedoAll}	Remove and rebuild requested binning results.
 binning	checkSCGbinnerLabels	integer	0	advanced	$MFopt{checkSCGbinnerLabels}	Relabel SCGBinner outputs (-Binner 5) that still contain bin 0, which older runs left out of quality checks and MGS: all bins are shifted up by one, and the stale CheckM/assembly statistics are removed so bin quality is recomputed. Files without a bin-0 row are left unchanged.
 binning	SB_env	string	""""""	stable	$MFopt{SB_env}	"semiBin environment; if given, will avoid re-training de novo binning model. Default: """" (autotrain). should be #human_gut/dog_gut/ocean/soil/cat_gut/human_oral/mouse_gut/pig_gut/built_environment/wastewater/chicken_caecum/global"
-gene prediction on assembly	predictEukGenes	integer	0	stable	$MFopt{DoEukGenePred}	severely limits total predicted gene amount (~25% of total genes)
+gene prediction on assembly	predictEukGenes	integer	0	deprecated/legacy	$MFopt{DoEukGenePred}	Deactivated (its contig split used Kraken 1, which was removed); a nonzero value stops MATAF4.
 gene prediction on assembly	kmerPerGene	integer	0	stable	$MFopt{kmerPerGene}	calculate kmer frequencies for each gene instead of per scaffold
 gene prediction on assembly	genePredGZenforce	integer	1	stable	$MFopt{genePredGZenforce}	Require the canonical compressed gene-prediction outputs.
 gene prediction on assembly	rewriteGenePred	integer	0	stable	$MFopt{rewriteGenePred}	Remove and rebuild gene predictions and dependent statistics.
@@ -155,7 +155,7 @@ other tax profilers..	profileMOTU2	integer	0	stable	$MFopt{DoMOTU2}	Run mOTUs ta
 other tax profilers..	profileKraken	integer	0	stable	$MFopt{DoKraken}	Run Kraken taxonomic profiling.
 other tax profilers..	profileTaxaTarget	integer	0	deprecated/legacy	$MFopt{DoTaxaTarget}	Deactivated (TaxaTarget unmaintained, database unavailable); a nonzero value stops MATAF4.
 other tax profilers..	estGenoSize	integer	0	stable	$MFopt{DoGenoSizeEst}	estimate average size of genomes in data
-other tax profilers..	krakenDB	string	""""""	stable	$MFopt{globalKraTaxkDB}	"""virusDB"";#= ""minikraken_2015/"";"
+other tax profilers..	krakenDB	string	""""""	stable	$MFopt{globalKraTaxkDB}	Kraken2 database for -profileKraken: a directory under Kraken2_path_DB
 D2s distance	calcInterMGdistance	integer	0	stable	$MFopt{DoCalcD2s}	Calculate the legacy inter-metagenome D2 distance matrix.
 IO for specific uses	newFileStructure	string	""""""	internal/advanced	$MFconfig{mocatLinkDir}	just relink raw files for use in mocat
 IO for specific uses	upload2EBI	string	""""""	internal/advanced	$MFconfig{uploadRawRds}	copy human read removed raw files to this dir, named after sample
