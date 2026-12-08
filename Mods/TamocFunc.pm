@@ -208,6 +208,12 @@ sub checkMFFInstall{
 		"needed only for -Binner 4: install with helpers/install/installer.sh --with-genomeface");
 	checkProg("SCGBinner genome binner", "SCGBinner", 0);
 	#checkProg("MetaDecoder","MetaDecoder",1);
+
+	#variant callers
+	checkProg("delly SV caller","delly",0);
+	checkProg("Sniffles2 SV caller (long reads)","sniffles",0);
+	checkProg("Clair3 variant caller", "clair3", 0,
+		"needed only for -SNPcaller CL3: rerun helpers/install/installer.sh (environment MF4clair3)");
 	
 	checkProg("checkm2 MAG qual","checkm2",0);
 	checkProg("GTDBtk profiler MAGs","GTDBtk",1);

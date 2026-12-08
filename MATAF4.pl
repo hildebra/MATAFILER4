@@ -69,7 +69,7 @@ use Mods::RibosomeState qw(
 	ribosome_merge_cohort
 	ribosome_merge_manifest
 );
-use Mods::phyloTools qw(fixHDs4Phylo);
+use Mods::phyloTools qw(fixHDs4Phylo epaNgPlacementCmd);
 use Mods::MarkerGenes qw(
 	gtdb_markers_status gtdb_markers_complete fmg_markers_complete
 	current_gtdb_marker_hmms require_gtdb_marker_hmms
@@ -5860,20 +5860,21 @@ sub runOrthoPlacement(){
 #		$cmd .= "cat $tarFile | perl -p -e 's/[:|#+]/_/g' > $tarFile\n";
 
 		my $clustaloBin = getProgPaths("clustalo");
-		my $raxMLbin = getProgPaths("raxml");
 		my $treeDBdir = getProgPaths("ortho_tree_DB");
 #		my $refTREE = "$treeDBdir/$hmmN2/final_alg/phylo/FASTTREE_allsites.nwk";
 		my $refTREE = "$treeDBdir/$hmmN2/final_alg/phylo/IQtree_fast_allsites.treefile";
 		my $refMSA = "$treeDBdir/$hmmN2/final_alg/outMSA.faa";
-		
-		if (!-e "$outD/RAxML_classification.${hmmName}_place"){
+
+		#placement of the extracted domains on the reference tree: EPA-ng (was RAxML 8 "-f v" with
+		#PROTGAMMALG, which wrote RAxML_classification.* tables); the result is one jplace file per domain
+		my $placement = "$outD/${hmmName}_place.jplace";
+		if (!-e $placement){
 			$onceExtr=1;
 			$cmd .= "$clustaloBin --p1 $refMSA -i $tarFile --threads $numCore > $tmpP/$hmmName.msa.faa\n";
 			$cmd .= "sed -i 's/[:|#+]/_/g' $tmpP/$hmmName.msa.faa\n";
-			$cmd .= "rm -f $tmpP/RAxML*\n";
-			$cmd .= "$raxMLbin -f v -s $tmpP/$hmmName.msa.faa  -w $tmpP -t $refTREE -m PROTGAMMALG -n ${hmmName}_place -T$numCore\n";
-			#$cmd .= "mv $tmpP/RAxML_fastTreeSH_Support.${hmmName}_place $outD/${hmmName}_place.nwk\n";
-			$cmd .= "mv $tmpP/*${hmmName}_place $outD/\n";
+			$cmd .= epaNgPlacementCmd(refMSA => $refMSA, refTree => $refTREE,
+				combinedMSA => "$tmpP/$hmmName.msa.faa", workDir => "$tmpP/${hmmName}_epa",
+				jplace => $placement, model => "LG+G4", threads => $numCore);
 		}
 	}
 	
@@ -12235,14 +12236,14 @@ sub setDefaultMFconfig{
 
 	#SNPs
 	$MFopt{DoConsSNP}=0; $MFopt{DoSuppConsSNP}=0; $MFopt{redoSNPcons} = 0; $MFopt{redoSNPgene} =0; $MFopt{SNPconsJobsPsmpl} = 0;
-	$MFopt{SNPminCallQual} = 20; $MFopt{memPJob} = 0; #set to 0 to indicate default estimation
+	$MFopt{SNPminCallQual} = -1; $MFopt{memPJob} = 0; #SNPminCallQual -1: the caller's default (20; 2 for Clair3). memPJob 0: default estimation
 	$MFopt{saveVCF} = 1; $MFopt{saveConsFastas} = 0;
     #$MFopt{memSNPcall} = 23; -> no longer used
 	$MFopt{maxSNPcores} = 10;  $MFopt{consSNPminDepth} = 0; $MFopt{normSNPindels} = 1;
 	$MFopt{SNPcallerFlag} = "MPI"; #"MPI" mpileup or ".FB" for freebayes
-	$MFopt{callSVs} = 0; #0=not, 1=delly, 2=gridss
+	$MFopt{callSVs} = 0; #0=not, 1=delly, 2=Sniffles2 (long reads; delly for short reads)
 	$MFopt{callSVsSupp} = 0; #same as "callSVs" but for supplemental reads
-	$MFopt{SVcallerFlag} = "DL"; #DL for delly, or GR for gridss
+	$MFopt{SVcallerFlag} = "DL"; #DL for delly, SN for Sniffles2
 
 
 	#Func annotation
@@ -12517,7 +12518,7 @@ sub getCmdLineOptions{
 		#"SNPmem=i" => \$MFopt{memSNPcall}, #memory for consensus SNP job in Gb
 		"SNPconsMinDepth=i" => \$MFopt{consSNPminDepth}, #how many reads coverage to include position for consensus call?
 		"SNPnormINDEL=i" => \$MFopt{normSNPindels}, #using bcftools norm to left-align indels
-		"SVcaller=i"  => \$MFopt{callSVs}, #calling structural variants: 1=delly, 2=gridss. Default (0).
+		"SVcaller=i"  => \$MFopt{callSVs}, #calling structural variants: 1=delly, 2=Sniffles2 for long reads (delly for short reads). Default (0).
 
 	#functional profiling (diamond)
 		"profileFunct=i"=> \$MFopt{DoDiamond},
@@ -12625,7 +12626,10 @@ sub getCmdLineOptions{
 	$MFconfig{filterFromSource}=1 if ($MFconfig{unpackZip} );
 	@filterHostDB = split /,/,$MFopt{filterHostDB1};
 	
-	die "ERROR:: SNPcaller argument invalid, has to be \"MPI\" or \"FB\"\n" if ($MFopt{SNPcallerFlag} ne "MPI" && $MFopt{SNPcallerFlag} ne "FB");
+	die "ERROR:: SNPcaller argument invalid, has to be \"MPI\", \"FB\" or \"CL3\"\n"
+		if ($MFopt{SNPcallerFlag} ne "MPI" && $MFopt{SNPcallerFlag} ne "FB" && $MFopt{SNPcallerFlag} ne "CL3");
+	#Clair3's QUAL is on another scale than bcftools' and FreeBayes' (true calls from about 4 up to 35)
+	$MFopt{SNPminCallQual} = ($MFopt{SNPcallerFlag} eq "CL3" ? 2 : 20) if ($MFopt{SNPminCallQual} < 0);
 	if ($MFopt{DoConsSNP} && !$MFopt{saveConsFastas} && !$MFopt{saveVCF}){die "ERROR:: Can't use -SNPsaveVCF 0 and -SNPsaveConsFasta 0 -> SNP calling would not be saved in any way..\n";}
 	die "ERROR:: assembly consensus SNP calling requires -assembleMG to select an assembly mode\n"
 		if !$MFopt{DoAssembly} && ($MFopt{DoConsSNP} || $MFopt{DoSuppConsSNP});
@@ -12634,7 +12638,7 @@ sub getCmdLineOptions{
 	#structural variants..
 	if ($MFopt{callSVs} == 0){ ;
 	}elsif ($MFopt{callSVs} == 1){	$MFopt{SVcallerFlag} = "DL"; #delly
-	}elsif ($MFopt{callSVs} == 2){	$MFopt{SVcallerFlag} = "GY"; # gridss
+	}elsif ($MFopt{callSVs} == 2){	$MFopt{SVcallerFlag} = "SN"; # Sniffles2 (long reads), delly (short reads)
 	}else {die"ERROR:: Invalid callSVs option: $MFopt{callSVs}\n";}
 	die "ERROR:: structural-variant calling requires -assembleMG to select an assembly mode\n"
 		if !$MFopt{DoAssembly} && $MFopt{callSVs};

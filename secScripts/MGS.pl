@@ -226,8 +226,8 @@ die "-binSpeciesMG must be one of 1..5\n" unless $binSpeciesMG >= 1 && $binSpeci
 die "-clusterID must be between 1 and 100\n" unless $clusterID >= 1 && $clusterID <= 100;
 die "-prepareMosaicLoci must be 0 or 1\n"
 	unless $prepareMosaicLoci == 0 || $prepareMosaicLoci == 1;
-die "-SNPcaller must be one of: MPI, FB\n"
-	unless $SNPcaller eq "MPI" || $SNPcaller eq "FB";
+die "-SNPcaller must be one of: MPI, FB, CL3\n"
+	unless $SNPcaller eq "MPI" || $SNPcaller eq "FB" || $SNPcaller eq "CL3";
 die "-redo must be one of: none, cluster, tax, tree, input, all\n"
 	unless grep { $redo eq $_ } qw(none cluster tax tree input all);
 my @funcTableSchemes = parse_function_table_list($funcTablesSpec, '-funcTables scheme',

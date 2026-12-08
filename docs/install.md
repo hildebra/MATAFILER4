@@ -159,11 +159,12 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 
 | Environment | Main purpose |
 |---|---|
-| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, ENA/SRA download tools |
-| `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, MSAprobs, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
+| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, Sniffles2, ENA/SRA download tools |
+| `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
 | `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
 | `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
 | `MF4semibin` | SemiBin2 (CPU build of PyTorch) |
+| `MF4clair3` | Clair3 for `-SNPcaller CL3`, with its bundled models (CPU build of PyTorch, about 3 GB). If it cannot be installed, the installer warns and continues |
 | `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with the CPU wheel of PyTorch 2.0.0) |
 | `MF4genomeface` | Optional, only with `--with-genomeface`: GenomeFace (GPU); uses an external NERSC package channel |
 
@@ -227,6 +228,30 @@ micromamba run -n MF4 yoke --version
 yoke's module scores run `rtk module`; `MGS.pl` points that at MATAFILER's own
 `bin/rtk2`, so no separate rtk is needed.
 
+MEGAHIT in `MF4` is built from source (since MATAF4 4.4.0). Bioconda has only
+MEGAHIT 1.2.9; the upstream release `r20261126` has no conda package and no
+binary. It fixes, among other things, single-end reads being mapped once per
+thread in local assembly
+([voutcn/megahit#387](https://github.com/voutcn/megahit/pull/387)). `MF4.yml`
+still installs the Bioconda package, plus a C++ compiler, `cmake` and `make`.
+The installer then:
+
+- downloads the release source and checks its SHA-256 checksum
+  (`MEGAHIT_TAG` and `MEGAHIT_SHA256` in `helpers/install/installer.sh`);
+- builds it in a temporary directory with the compilers of `MF4` (about
+  5 minutes on up to 8 cores) and runs MEGAHIT's own test (`megahit --test`);
+- only then replaces `megahit`, `megahit_core*` and `megahit_toolkit` in
+  `MF4`, and writes `share/mf4-megahit-build` in the environment (release
+  and checksum of the installed `megahit_core`).
+
+`megahit --version` still prints `v1.2.9` for this build, so check the marker
+to see which one is installed:
+`cat "$(micromamba run -n MF4 sh -c 'echo $CONDA_PREFIX')/share/mf4-megahit-build"`.
+If a later package update overwrites the build, the next installer run sees
+the changed checksum and builds it again. If the build fails (no internet, a
+changed checksum, a compile error), the installer warns, keeps the log in
+`.install_megahit.log`, and `MF4` keeps the MEGAHIT it has.
+
 `MF4genomeface` is installed or updated only with `--with-genomeface`. It is
 best-effort because its package metadata is hosted outside conda-forge and
 Bioconda. If that external channel is unavailable, the installer prints a
@@ -247,7 +272,7 @@ warning and continues; rerun it later to install or update GenomeFace.
 |---|---|---|
 | `hostile` human reference index `human-t2t-hla`, if `hostile` is available | `hostileDB` (`[DBDir]/hostile/`) | `HOSTILE_CACHE_DIR=<hostileDB> hostile index fetch` |
 | CheckM2 | `checkm2DB` (`[DBDir]/CM2/db_v3/CheckM2_database/uniref100.KO.1.dmnd`) | `checkm2 database --download --path <directory holding CheckM2_database/>` |
-| MetaPhlAn | `metPhl2_db` (`[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503`) | `metaphlan --install --db_dir <directory> --index <last path element>` |
+| MetaPhlAn | `metPhl2_db` (`[DBDir]/MP4/mpa_vJan26_CHOCOPhlAnSGB_202611`) | `metaphlan --install --db_dir <directory> --index <last path element>` |
 | mOTUs marker genes | `motus2_DB` (`[DBDir]/mOTUs/db_v4.1`, the directory holding `db_mOTU/`) | `motus downloadMGDB -db <motus2_DB>` |
 
    The installer never lets MetaPhlAn or mOTUs install a database into their environment,
@@ -451,7 +476,7 @@ environment, usually in your home directory.
 micromamba activate MF4checkm2
 checkm2 database --download --path /path/to/DBDir/CM2/db_v3/
 metaphlan --install --db_dir /path/to/DBDir/MP4/ \
-  --index mpa_vJan25_CHOCOPhlAnSGB_202503
+  --index mpa_vJan26_CHOCOPhlAnSGB_202611
 
 micromamba activate MF4
 motus downloadMGDB -db /path/to/DBDir/mOTUs/db_v4.1/

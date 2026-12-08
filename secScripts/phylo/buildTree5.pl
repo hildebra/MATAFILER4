@@ -113,7 +113,7 @@ use Mods::StrainSampleStats qw(count_msa_samples);
 use Mods::IO_Tamoc_progs qw(getProgPaths bgzfArgs bgzfCmd);
 use Mods::FlagReference qw(printFlagHelp helpRequested resolvePairedOptionDefault);
 use Mods::GenoMetaAss qw( fileGZe fileGZs gzipopen systemW readFasta readFastHD writeFasta quantile);
-use Mods::phyloTools qw(MSA filterMSA getTreeLeafs calcDisPos2 runRaxML runRaxMLng runQItree
+use Mods::phyloTools qw(MSA filterMSA getTreeLeafs calcDisPos2 runRaxMLng runQItree
 			runFasttree runVeryFasttree iqtreeOutputComplete cleanupIQTreeTransients
 			fixHDs4Phylo getGenoGenes getFMG readFMGdir );
 use Mods::PhyloAlignment qw(filter_alignment_by_overlap);
@@ -316,7 +316,7 @@ my $geneLengthIncludeMinSpecified = 0;
 my @pairedDefaultInheritances;
 my $ntFracGeneInclude = $ntFracGene;
 my $GeneFracPSpec = 0.1; #replacement for ntFracGene, as works also with supertrees
-my $MSAprog = 2; #do MSA with clustal (1) or msaprobs (0), mafft(2), guidance2(3), MUSCLE5 (4)
+my $MSAprog = 2; #do MSA with clustal (1), mafft (2), MUSCLE5 (4), FAMSA2 (5); msaprobs (0) was removed
 my $calcDistMat = 0; #distmat of either AA or NT (depending on MSA)
 my $calcDistMatExt = 0; #distmat of other AA or NT (depending on MSA), e.g. running two times an MSA
 my $calcDistMatExtGo = 0;
@@ -343,7 +343,8 @@ my $redoEPAfilter =
 	($ENV{MATAFILER_REDO_EPA_FILTER} // '') eq '1' ? 1 : 0;
 my $outgroup="";
 my $fixHeaders = 0;
-my ($doGubbins,$doCFML,$doRAXML,$doFastTree,$doVeryFastTree, $doIQTree,$doRAXMLng) = (0,0,0,0,0, 0, 0);#fastree as default tree builder
+my ($doGubbins,$doCFML,$doFastTree,$doVeryFastTree, $doIQTree,$doRAXMLng) = (0,0,0,0, 0, 0);#fastree as default tree builder
+my $legacyRunRAxML; #value of the deprecated -runRAxML (RAxML 8 was removed: it turns on RAxML-NG)
 
 #check length of fasta to avoid frameshift
 my $doLengthCheck=1;
@@ -577,7 +578,7 @@ GetOptions(
 	"smplSep=s" => \$smplSep, #set the delimiter
 	"outgroup=s"	=> \$outgroup,
 	"AAtree=i" => \$useAA4tree,
-	"MSAprogram=i" => \$MSAprog, #(0) MSAprobs, (1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA)
+	"MSAprogram=i" => \$MSAprog, #(1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA)
 	"MSAfixRecoverTechnicalOffsets=i" => \$msaFixRecoverTechnicalOffsets, #repair coding-NT gap offsets after back-translation
 	"MSAfixCodingFrame=i" => \$msaFixCodingFrame,
 	"MSAfixGeneticCode=i" => \$msaFixGeneticCode,
@@ -599,7 +600,7 @@ GetOptions(
 	"rmMSA=i" => \$removeMSA, #1 removes per-locus MSAs to save diskspace, 0 retains them for resume
 	"gzInput=i" => \$gzipInput, #to save diskspace
 	"isAligned=i" => \$isAligned,
-	"runRAxML=i" => \$doRAXML,
+	"runRAxML=i" => sub { $legacyRunRAxML = $_[1]; }, #deprecated alias of -runRaxMLng
 	"runRaxMLng=i" => \$doRAXMLng,
 	"runFastTree=i" => \$doFastTree,
 	"runVeryFastTree=i" => \$doVeryFastTree,
@@ -700,6 +701,11 @@ die "-placeOnBackbone cannot be combined with deprecated -strictBackbone\n"
 warn "Option -strictBackbone is deprecated; use -placeOnBackbone instead. "
 	."Compatibility support will be removed in a future release.\n"
 	if $legacyStrictBackboneSpecified;
+if (defined $legacyRunRAxML) {
+	warn "Option -runRAxML is deprecated: RAxML 8 was removed and RAxML-NG builds the tree; "
+		."use -runRaxMLng instead. Compatibility support will be removed in a future release.\n";
+	$doRAXMLng = 1 if $legacyRunRAxML;
+}
 die "-withinSpecies must be 0 or 1\n"
 	unless $withinSpecies == 0 || $withinSpecies == 1;
 die "-strainWithinPreset must be 0 or 1\n"
@@ -785,7 +791,7 @@ if ($epaOnly) {
 	die "-epaOnly requires -continue 1\n" unless $continue;
 	die "-epaOnly requires -placeOnBackbone 1\n" unless $strictBackbone;
 	die "-epaOnly currently requires exactly -runIQtree 1\n"
-		unless $doIQTree && !$doRAXML && !$doRAXMLng
+		unless $doIQTree && !$doRAXMLng
 			&& !$doFastTree && !$doVeryFastTree;
 	die "-epaOnly requires -completionMarker and -placementPendingMarker\n"
 		unless length($completionMarker) && length($placementPendingMarker);
@@ -794,7 +800,7 @@ if ($redoEPAfilter) {
 	die "-redoEPAfilter requires -continue 1\n" unless $continue;
 	die "-redoEPAfilter requires -placeOnBackbone 1\n" unless $strictBackbone;
 	die "-redoEPAfilter currently requires exactly -runIQtree 1\n"
-		unless $doIQTree && !$doRAXML && !$doRAXMLng
+		unless $doIQTree && !$doRAXMLng
 			&& !$doFastTree && !$doVeryFastTree;
 	die "-redoEPAfilter cannot be combined with -epaOnly\n"
 		if $epaOnly;
@@ -905,8 +911,10 @@ for my $fraction_name_value (@fractionNameValues) {
 die "-GeneLengthIncludeMin cannot exceed -NTfiltPerGene because the inclusion "
 	."threshold must not be stricter than the QC threshold\n"
 	if $ntFracGeneInclude > $ntFracGene;
-die "Unsupported -MSAprogram $MSAprog (expected 0, 1, 2, 4, or 5)\n"
-	unless grep { $MSAprog == $_ } (0, 1, 2, 4, 5);
+die "-MSAprogram 0 (MSAProbs) was removed: use 1 (Clustal Omega), 2 (MAFFT), 4 (MUSCLE5) or 5 (FAMSA2)\n"
+	if $MSAprog == 0;
+die "Unsupported -MSAprogram $MSAprog: use 1 (Clustal Omega), 2 (MAFFT), 4 (MUSCLE5) or 5 (FAMSA2)\n"
+	unless grep { $MSAprog == $_ } (1, 2, 4, 5);
 
 
 ######### indir
@@ -1012,16 +1020,14 @@ if ($redoEPAfilter) {
 
 ######
 
-warn "MSAprobs may emit non-fatal trimming warnings\n" if $MSAprog == 0;
-if ($doCFML && !$doRAXML){die "Need RaxML alignment, if Clonal fram is to be run..\n";}
+if ($doCFML && !$doRAXMLng){die "-runClonalFrameML 1 starts from the RAxML-NG tree: add -runRaxMLng 1\n";}
 
 if ($aaFna eq "" || $useAA4tree){	$calcSyn=0;$calcNonSyn=0;}
 
-$MSAreq = 0 if (!$doFastTree && !$doVeryFastTree && !$doRAXML && !$doRAXMLng && !$doCFML && !$doGubbins && !$doIQTree);
+$MSAreq = 0 if (!$doFastTree && !$doVeryFastTree && !$doRAXMLng && !$doCFML && !$doGubbins && !$doIQTree);
 
 make_path($tmpD) unless -d $tmpD;
 my %msaProgramNames = (
-	0 => "MSAprobs",
 	1 => "Clustal Omega",
 	2 => "MAFFT",
 	4 => "MUSCLE5",
@@ -1029,7 +1035,6 @@ my %msaProgramNames = (
 );
 my @treeMethods;
 push @treeMethods, "IQ-TREE" if $doIQTree;
-push @treeMethods, "RAxML" if $doRAXML;
 push @treeMethods, "RAxML-NG" if $doRAXMLng;
 push @treeMethods, "FastTree" if $doFastTree;
 push @treeMethods, "VeryFastTree" if $doVeryFastTree;
@@ -1326,7 +1331,9 @@ my $postAlignmentQCPolicy = join("\t",
 my $postAlignmentPolicy = join("\t",
 	"schema=1",
 	"only_msa=$onlyMSA",
-	"tree_methods=iqtree:$doIQTree,raxml:$doRAXML,raxmlng:$doRAXMLng,fasttree:$doFastTree,veryfasttree:$doVeryFastTree",
+	# "raxml:0" is the slot of the removed RAxML 8. It stays in the text: -continue compares this
+	# policy literally, and without it every tree completed before the removal would be rebuilt.
+	"tree_methods=iqtree:$doIQTree,raxml:0,raxmlng:$doRAXMLng,fasttree:$doFastTree,veryfasttree:$doVeryFastTree",
 	"bootstrap=$bootStrap",
 	"iqtree_auto_model=$treeAutoModel",
 	"iqtree_fast=$iqFast",
@@ -1406,13 +1413,12 @@ my $postAlignmentQCAuditCurrent = $postAlignmentQCPolicyMatches
 	&& ($onlyMSA || -s $finalAlignmentSampleQCReport)));
 $postAlignmentQCAuditCurrent = 1 if $legacyWithinSpeciesQCAudit;
 my $durableCompletionTree = reusableCompletionTree($completionMarker, $outD);
-my $requestedPrimaryMethods = $doIQTree + $doRAXML + $doRAXMLng
+my $requestedPrimaryMethods = $doIQTree + $doRAXMLng
 	+ $doFastTree + $doVeryFastTree;
 my $completedTreeName = length($durableCompletionTree)
 	? basename($durableCompletionTree) : '';
 my $completionMatchesMethod = $requestedPrimaryMethods == 1 && (
 	($doIQTree && $completedTreeName =~ /^IQtree.*\.treefile\z/)
-	|| ($doRAXML && $completedTreeName =~ /^RXML.*\.nwk\z/)
 	|| ($doRAXMLng && $completedTreeName =~ /^RXng.*\.nwk\z/)
 	|| ($doFastTree && $completedTreeName =~ /^FASTTREE.*\.nwk\z/)
 	|| ($doVeryFastTree && $completedTreeName =~ /^VERYFASTTREE.*\.nwk\z/)
@@ -2108,7 +2114,7 @@ if ($isAligned){
 				#TODO.. don't need it now for tec2, since no good NCBI taxid currently...
 			}
 			$samples{$sp} = 1; #$genCats{$spl2[1]} = 1; 
-			$FAA{$seq} =~ s/\*$//g if ($MSAprog != 0);
+			$FAA{$seq} =~ s/\*$//g;
 			$FAA{$seq} =~ s/\x00//g;
 
 			print O ">$seq2\n$FAA{$seq}\n";
@@ -3211,7 +3217,6 @@ sub requestedTreeMethods{
 		{name => "VeryFastTree", enabled => $doVeryFastTree, outputKey => "VfastTrOut"},
 		{name => "IQ-TREE",      enabled => $doIQTree,       outputKey => "IQtreeout", iqtree => 1},
 		{name => "RAxML-NG",     enabled => $doRAXMLng,      outputKey => "RAXNGtreeout"},
-		{name => "RAxML",        enabled => $doRAXML,        outputKey => "RAXtreeout"},
 	);
 }
 
@@ -3291,7 +3296,6 @@ sub createTreeOpt{
 					PhymTree => "$treeD/phyml${tcnt}_${siteTag}.nwk",
 					fastTrOut => "$treeD/FASTTREE${tcnt}_${siteTag}.nwk",
 					VfastTrOut => "$treeD/VERYFASTTREE${tcnt}_${siteTag}.nwk",
-					RAXtreeout => "$treeD/RXML${tcnt}_${siteTag}$BStag.nwk",
 					RAXNGtreeout => "$treeD/RXng${tcnt}_${siteTag}$BStag.nwk",
 					runSafe => 0,
 					);
@@ -3855,15 +3859,7 @@ sub epaModelArtifact {
 		die "EPA-ng placement requires the completed RAxML-NG model file $model to "
 			."reuse its fitted model parameters\n";
 	}
-	my $raxml = $treeOpts->{RAXtreeout};
-	if ($backboneTree eq $raxml) {
-		my $report = $raxml;
-		$report =~ s/\.[^.]+$/.raxml.info/;
-		return $report if -s $report;
-		die "EPA-ng placement requires the completed RAxML fitted-model report $report "
-			."to reuse its fitted model parameters\n";
-	}
-	die "EPA-ng strict-backbone placement supports a matching IQ-TREE, RAxML-NG, or RAxML "
+	die "EPA-ng strict-backbone placement supports a matching IQ-TREE or RAxML-NG "
 		."backbone model; no reusable model input is available for $backboneTree\n";
 }
 
@@ -4071,25 +4067,6 @@ sub treeAtHeart{
 			runRaxMLng(\%treeOpts);
 		}
 		$phyloTree = $treeState{"RAxML-NG"}{output};
-	}
-	if ($doRAXML){
-		unless ($treeState{"RAxML"}{checkpointComplete}){
-			my $f = $treeOpts{inMSA};
-			my $fasta2phylip = getProgPaths("fasta2phylip_scr");
-			my $temporaryPhylip = "$f.ph.tmp.$$";
-			systemW "$fasta2phylip -c 50 ".shellQuote($f)." > ".shellQuote($temporaryPhylip);
-			retry_rename($temporaryPhylip, "$f.ph", label => 'publish PHYLIP alignment');
-			$treeOpts{inMSA} = "$multF.ph";
-			die "Can't find nonempty expected *.ph file: $multF.ph"
-				unless -s $treeOpts{inMSA};
-			# runRaxML's continuation logic historically keys on path existence. Do
-			# not let a zero-byte published tree suppress recovery of partial work.
-			unlink $treeOpts{RAXtreeout}
-				or die "Cannot remove empty RAxML tree $treeOpts{RAXtreeout}: $!\n"
-				if -e $treeOpts{RAXtreeout} && !-s $treeOpts{RAXtreeout};
-			runRaxML(\%treeOpts);
-		}
-		$phyloTree = $treeState{"RAxML"}{output};
 	}
 	if ($doCFML && !$treeOpts{isSubTree}){
 		my $outDG = File::Spec->catdir($outD, "clonalFrameML");

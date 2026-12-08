@@ -236,14 +236,14 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-SNPmem` | integer | `0` | stable | memory per assigned core, in GB |
 | `-redoGeneExtrSNP` | integer | `0` | stable | Rebuild gene and protein sequences derived from consensus SNPs. |
 | `-SNPjobSsplit` | integer | `0` | stable | parallel jobs per sample; 0 estimates 1-10 jobs from alignment size (capped by -SNPcores) |
-| `-SNPminCallQual` | integer | `20` | stable | Minimum variant quality used for consensus calls. |
+| `-SNPminCallQual` | integer | `20` (`2` with `-SNPcaller CL3`) | stable | Minimum variant quality used for consensus calls. Clair3's QUAL is on another scale; with CL3 it is also Clair3's `--qual`. |
 | `-SNPsaveVCF` | integer | `1` | stable | save vcf of SNP calles? DEfault : 1 |
 | `-SNPsaveConsFasta` | integer | `0` | stable | Save consensus fasta from vcf calls? Default: 0 -> too large, can be quickly recreated.. |
-| `-SNPcaller` | string | `"MPI"` | stable | Consensus variant caller: MPI for mpileup or FB for FreeBayes. |
+| `-SNPcaller` | string | `"MPI"` | stable | Consensus variant caller: MPI for bcftools mpileup, FB for FreeBayes, CL3 for Clair3 (environment `MF4clair3`; reports minor alleles with their frequency; models in config keys `clair3ModelONT`, `clair3ModelPB`, `clair3ModelIll`). |
 | `-SNPcores` | integer | `10` | stable | Maximum cores used by consensus SNP calling. |
 | `-SNPconsMinDepth` | integer | `0` | stable | how many reads coverage to include position for consensus call? |
 | `-SNPnormINDEL` | integer | `1` | stable | using bcftools norm to left-align indels |
-| `-SVcaller` | integer | `0` | stable | calling structural variants: 1=delly, 2=gridss (not implemented). Default (0). |
+| `-SVcaller` | integer | `0` | stable | Structural variants on the assembly: 1 = delly; 2 = Sniffles2 for long reads (ONT, PacBio) with delly for short reads. Sniffles2 runs with `--all-contigs --mosaic --mosaic-include-germline` and also keeps its `.snf` file for multi-sample calls. 0 = none. |
 
 ## Functional profiling (diamond)
 
@@ -406,7 +406,7 @@ Gene-catalog construction and downstream gene-catalog annotation/MGS orchestrati
 | `-useCheckM2` | integer | `1` | stable | 1: use checkM2 completeness predictions, Default: 1 |
 | `-useCheckM1` | integer | `0` | stable | 1: use checkM completeness predictions, Default: 0 |
 | `-doStrains` | integer | `0` | advanced/internal | 1: calculate intraSpecific phylogenies on each MGS |
-| `-SNPcaller` | string | `MPI` | stable | Consensus caller whose compressed MATAF4 outputs are used by the downstream strain workflow; accepted values are `MPI` and `FB`. |
+| `-SNPcaller` | string | `MPI` | stable | Consensus caller whose compressed MATAF4 outputs are used by the downstream strain workflow; accepted values are `MPI`, `FB` and `CL3`. |
 | `-doMags` | integer | `1` | stable | 1: start canopy clustering, metabat2 & subsequent merging into MGS |
 | `-canopyAutoCorr` | float | `0.15` | stable | canopy clustering parameter to filter autocorrelated genes prior to canopy clustering |
 | `-funcTables` | string list | `KEGG,CZy,TCDB,ABRc,VFA,VFB,emKO,emNOG` | stable | passed to `MGS.pl -funcTables`: annotation schemes for the per-MAG function tables of each MGS (yoke); `0`: none |
@@ -471,7 +471,7 @@ MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestra
 | `-strains` | integer | `0` | stable | 1: calc instra species strain phylogenies. Default: 0 |
 | `-redo` | string | `none` | stable | `none` resumes; `cluster` rebuilds clusters, Canopy and dependent products; `tax` rebuilds taxonomy/abundance; `tree`/`input` rebuild the enabled strain workflow at that stage; `all` rebuilds all enabled stages |
 | `-prepareMosaicLoci` | integer | `1` | stable | 1: confirm Mosaic loci/outgroups before strain analysis; 0: keep same-NOG seed clusters separate |
-| `-SNPcaller` | string | `MPI` | stable | consensus caller whose inputs are forwarded to `strain_within.pl`: `MPI` or `FB` |
+| `-SNPcaller` | string | `MPI` | stable | consensus caller whose inputs are forwarded to `strain_within.pl`: `MPI`, `FB` or `CL3` |
 | `-useCheckM2` | integer | `0` | stable | CheckM2 default qual checking of MAGs/MGS |
 | `-useCheckM1` | integer | `1` | stable | CheckM default qual checking of MAGs/MGS |
 | `-binSpeciesMG` | integer | `2` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder, 4 ,5 |
@@ -514,7 +514,7 @@ Phase-I input contracts use cross-node-stable file identity: canonical path, ino
 | `-MGSabundance` | string | auto | stable | Explicit MGS abundance matrix, recommended for a nonstandard guide location. |
 | `-clusterID` | integer | `95` | stable | Gene-catalogue clustering identity; must be 1–100. |
 | `-MGset` | string | `FMG` | stable | Marker-gene set; accepted values are `GTDB` and `FMG`. |
-| `-SNPcaller` | string | `MPI` | stable | Select caller-specific compressed consensus FASTA/VCF inputs; accepted values are `MPI` and `FB`. |
+| `-SNPcaller` | string | `MPI` | stable | Select caller-specific compressed consensus FASTA/VCF inputs; accepted values are `MPI`, `FB` and `CL3`. |
 | `-MGSphylo` | string | `""` | stable | Source MGS tree forwarded for fallback outgroup selection. |
 | `-tmpD` | string | `""` | stable | Node-local temporary directory. |
 | `-submit` | integer | `0` | stable | Submit generated work (`1`) or perform a dry run (`0`). |
@@ -575,7 +575,7 @@ Questionable sample-locus observations are masked first. A sample still carrying
 | `-forceSNPcalls` | integer | `0` | advanced | Force regeneration of consensus FASTA from VCF. |
 | `-preCompConsSNP` | integer | `0` | advanced | Precompute consensus SNPs in this many blocks; `0` disables it. |
 | `-minSNPDepth` | integer | `2` | stable | Minimum SNP depth. |
-| `-minSNPCallQual` | integer | `20` | stable | Minimum SNP call quality. |
+| `-minSNPCallQual` | integer | `20` (`2` with `-SNPcaller CL3`) | stable | Minimum SNP call quality. |
 | `-skipIndels` | integer | `1` | stable | Exclude indels from consensus processing. |
 | `-SNPadaptiveQual` | float | `0` | advanced | Adaptive depth-based quality filtering; `0` disables it. |
 | `-SNPdepthFilterScale` | float | `0.15` | stable | Filter when depth is below mean contig depth multiplied by this value. |
@@ -640,7 +640,7 @@ The parent canonicalizes all unlimited extraction spellings to `-maxGenes 0` whe
 | `-epaMaxMemMB` | integer | `-1` | advanced | EPA-ng thread-planning budget; `-1` derives 60% of each IQ-TREE allowance, `0` disables memory-based scaling. |
 | `-epaPendantOutlierFactor` | float | `5` | advanced | Pendant-branch cutoff multiplier; `0` disables this filter. |
 | `-epaPendantMinThreshold` | float | `0.02` | advanced | Minimum pendant-branch cutoff in substitutions/site. |
-| `-MSAprog` | integer | `2` | stable | Alignment program: 0 MSAProbs, 1 Clustal Omega, 2 MAFFT, or 4 MUSCLE5. |
+| `-MSAprog` | integer | `2` | stable | Alignment program: 1 Clustal Omega, 2 MAFFT, or 4 MUSCLE5. `0` (MSAProbs) was removed and is rejected. |
 | `-phyloProg` | integer | `1` | stable | Tree program: 1 IQ-TREE, 2 VeryFastTree, or 3 FastTree. |
 | `-iqPathogen` | integer | `0` | advanced | Opt in to the IQ-TREE 3 pathogen/CMAPLE path. |
 | `-rmMSA` | integer | `1` | stable | Remove per-locus MSAs unless downstream analysis requires them. With `0` (implied by `-popGenStats 1`), an MGS whose tree is complete but whose `MSA/` holds no retained per-locus alignments is queued as a retained-MSA recovery job (`treeCmd.msa_retain.sh`, `-ensureLocusMSAs 1`): the loci are realigned and the existing phylogeny is kept. |
@@ -741,7 +741,7 @@ Phylogenetic tree construction and related MSA/population-genetic analyses.
 | `-smplSep` | string | `_` | stable | set the delimiter |
 | `-outgroup` | string |  | stable | Retained as the anchor for filtering, downstream backbone rooting, and placement; not passed to IQ-TREE, where `-o` is cosmetic under reversible models and can fail on an internal sparse tree. |
 | `-AAtree` | integer | `0` | stable | Build the tree from amino acids instead of nucleotides. |
-| `-MSAprogram` | integer | `2` | stable | (0) MSAprobs, (1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA) |
+| `-MSAprogram` | integer | `2` | stable | (1) clustalO, (2) mafft, (4) MUSCLE5, (5) FAMSA2 (only AA). `0` (MSAprobs) was removed and is rejected. |
 | `-MSAfixRecoverTechnicalOffsets` | integer | `1` | advanced | Repair coding-NT gap offsets after back-translation (MSAfix single-alignment mode only). |
 | `-MSAfixCodingFrame` | integer | `1` | advanced | Reading frame assumed when repairing coding nucleotide alignments. |
 | `-MSAfixGeneticCode` | integer | `11` | advanced | Genetic code used by MSAfix; `11` is bacterial/archaeal/plastid. |
@@ -765,8 +765,8 @@ Phylogenetic tree construction and related MSA/population-genetic analyses.
 | `-rmMSA` | integer | `1` | stable | Remove per-locus checkpoints at normal terminal completion. With `0`, retain per-locus nucleotide alignments as `.fna.gz`; protein checkpoints are still removed. `-onlyMSA 1` exits before finalization and therefore retains its per-locus checkpoints regardless. Active plain MSAs are scratch files in either mode. |
 | `-gzInput` | integer | `0` | stable | Compress buildTree-owned input files after a successful run; retained `MSAli*.fna` output is always stored as `.gz`. |
 | `-isAligned` | integer | `0` | stable | Treat the input as already aligned and skip the MSA step. |
-| `-runRAxML` | integer | `0` | stable | Build the tree with RAxML. |
-| `-runRaxMLng` | integer | `0` | stable | Build the tree with RAxML-NG. |
+| `-runRAxML` | integer | `0` | deprecated | Compatibility alias for `-runRaxMLng`: RAxML 8 was removed, so a non-zero value builds the tree with RAxML-NG (output `RXng*.nwk`, no longer `RXML*.nwk`). |
+| `-runRaxMLng` | integer | `0` | stable | Build the tree with RAxML-NG 2 (`phylo/RXng_allsites.nwk`). The model is `GTR+G4+I` for nucleotides and `LG+I+G` for proteins, or the one ModelTest-NG selects with `-AutoModel 1`. With `-bootstrap N` the tree carries the support of N standard bootstrap replicates (`RXng_allsites_BS<N>.nwk`); without it the tree has no support values. |
 | `-runFastTree` | integer | `0` | stable | Build the tree with FastTree. |
 | `-runVeryFastTree` | integer | `0` | stable | Build the tree with VeryFastTree. |
 | `-treeShrink` | integer | `0` | stable | Run TreeShrink to remove long-branch outlier tips. |
@@ -817,7 +817,7 @@ Phylogenetic tree construction and related MSA/population-genetic analyses.
 | `-iqMemMB` | integer | `0` | advanced | IQ-TREE RAM cap in MB; `0` leaves IQ-TREE uncapped. |
 | `-iqPathogen` | integer | `0` | advanced | Use the IQ-TREE 3 pathogen/CMAPLE path for low-divergence alignments; disables `-iqLegacy`. |
 | `-iqLegacy` | integer | `0` | advanced | Restore the pre-5.14 IQ-TREE command. `strain_within.pl` enables this by default; pass `0` for the modern command. |
-| `-runClonalFrameML` | integer | `0` | stable | Run ClonalFrameML recombination detection on the finished tree. |
+| `-runClonalFrameML` | integer | `0` | stable | Run ClonalFrameML recombination detection on the finished tree. Requires `-runRaxMLng 1`. |
 | `-runGubbins` | integer | `0` | stable | Run Gubbins recombination detection (dormant; the binary is resolved lazily). |
 | `-runLengthCheck` | integer | `1` | stable | check that sequence length can be divided by 3 |
 | `-runDNDS` | integer | `0` | stable | run dNdS analysis |
@@ -834,7 +834,7 @@ Phylogenetic tree construction and related MSA/population-genetic analyses.
 
 Completed IQ-TREE runs are accepted only when the log contains its completion signature and the inferred backbone contains exactly the backbone-alignment taxa. IQ-TREE's standard identical-sequence handling is retained; `-keep-ident` is not used. The safe likelihood kernel is enabled pre-emptively for alignments with at least 750 taxa or over 700 MB; a numerical-underflow diagnostic also triggers one clean retry with `-safe`. Successful runs remove IQ-TREE transient files such as `.uniqueseq.phy`, while retaining the final tree, report, and log.
 
-In strict-backbone IQ-TREE mode, `IQtree_allsites.backbone.treefile` contains the ML-inferred backbone and `IQtree_allsites.treefile` is the default primary tree containing accepted EPA-ng maximum-likelihood placements. For single-partition GTR models, BuildTree parses IQ-TREE's fitted exchangeabilities, base frequencies, invariant-site proportion when present, gamma-category count, and gamma shape, then supplies them directly as a RAxML-NG-style EPA-ng model descriptor. IQ-TREE 3 compact substitution-process tables are supported. EPA-ng accepts only one model for a concatenated placement alignment and does not refit symbolic-model parameters; with `+F` it calculates empirical base frequencies, while unfitted exchangeabilities and gamma shape remain generic defaults. Therefore, when the selected IQ-TREE backbone has multiple fitted GTR partition rows, BuildTree reuses IQ-TREE to estimate one unpartitioned `GTR+F+G2` model on the fixed retained backbone topology. It caches the validated refit as `IQtree_allsites.backbone.epa_model.*`, parses its explicit fitted descriptor for EPA-ng, and keeps the original backbone tree for placement and publication. RAxML-NG and legacy RAxML backbones retain their `.bestModel` and `.raxml.info` fitted-model reports. The raw `phylo/epa-ng/epa_result.jplace` output is retained. Before tree publication, placement pendant lengths are compared with the larger of the configured minimum (`-epaPendantMinThreshold`) and the non-outgroup backbone terminal-branch Q95 multiplied by `-epaPendantOutlierFactor`; separated long-branch placements are marked `excluded_outlier` and omitted from the primary tree. `phylo/strict_backbone.epa_placements.tsv` records the selected edge, likelihood, likelihood-weight ratio, branch lengths, applied cutoff, and `pendant_length_outlier` reason. This placement path requires an IQ-TREE or RAxML backbone with its model artifact; it deliberately does not fall back to an approximate nearest-tip graft. Taxon-aware runs retain every sample with any usable selected sequence through MSA. The established `-GenesPerSpecies`, `-relativeNTFraction`, and `-NTfiltCount` then decide backbone eligibility; `-strictBackboneFraction` remains a separate severe aligned-coverage deferral threshold. Mirrored `-placementGenesPerSpecies`, `-placementRelativeNTFraction`, and `-placementNTfiltCount` decide whether a deferred sample may be placed, together with the two-locus floor and `-placementMinOverlap`. Omitting a mirrored placement flag preserves backward compatibility by inheriting its backbone counterpart. `phylo/taxon_aware_backbone_eligibility.tsv`, `phylo/taxon_aware_placement_eligibility.tsv`, and `phylo/strict_backbone.samples.tsv` record each decision and exclusion reason.
+In strict-backbone IQ-TREE mode, `IQtree_allsites.backbone.treefile` contains the ML-inferred backbone and `IQtree_allsites.treefile` is the default primary tree containing accepted EPA-ng maximum-likelihood placements. For single-partition GTR models, BuildTree parses IQ-TREE's fitted exchangeabilities, base frequencies, invariant-site proportion when present, gamma-category count, and gamma shape, then supplies them directly as a RAxML-NG-style EPA-ng model descriptor. IQ-TREE 3 compact substitution-process tables are supported. EPA-ng accepts only one model for a concatenated placement alignment and does not refit symbolic-model parameters; with `+F` it calculates empirical base frequencies, while unfitted exchangeabilities and gamma shape remain generic defaults. Therefore, when the selected IQ-TREE backbone has multiple fitted GTR partition rows, BuildTree reuses IQ-TREE to estimate one unpartitioned `GTR+F+G2` model on the fixed retained backbone topology. It caches the validated refit as `IQtree_allsites.backbone.epa_model.*`, parses its explicit fitted descriptor for EPA-ng, and keeps the original backbone tree for placement and publication. A RAxML-NG backbone retains its `.bestModel` fitted-model file. The raw `phylo/epa-ng/epa_result.jplace` output is retained. Before tree publication, placement pendant lengths are compared with the larger of the configured minimum (`-epaPendantMinThreshold`) and the non-outgroup backbone terminal-branch Q95 multiplied by `-epaPendantOutlierFactor`; separated long-branch placements are marked `excluded_outlier` and omitted from the primary tree. `phylo/strict_backbone.epa_placements.tsv` records the selected edge, likelihood, likelihood-weight ratio, branch lengths, applied cutoff, and `pendant_length_outlier` reason. This placement path requires an IQ-TREE or RAxML-NG backbone with its model artifact; it deliberately does not fall back to an approximate nearest-tip graft. Taxon-aware runs retain every sample with any usable selected sequence through MSA. The established `-GenesPerSpecies`, `-relativeNTFraction`, and `-NTfiltCount` then decide backbone eligibility; `-strictBackboneFraction` remains a separate severe aligned-coverage deferral threshold. Mirrored `-placementGenesPerSpecies`, `-placementRelativeNTFraction`, and `-placementNTfiltCount` decide whether a deferred sample may be placed, together with the two-locus floor and `-placementMinOverlap`. Omitting a mirrored placement flag preserves backward compatibility by inheriting its backbone counterpart. `phylo/taxon_aware_backbone_eligibility.tsv`, `phylo/taxon_aware_placement_eligibility.tsv`, and `phylo/strict_backbone.samples.tsv` record each decision and exclusion reason.
 
 Broad or between-species phylogeny is the default. In this mode `buildTree5.pl` does not remove columns using a fixed taxon-count overlap threshold or mask within-locus sequence outliers, and post-alignment QC checks locus structure/occupancy without rejecting deep AA divergence. Use `-withinSpecies 1` for strain or other within-species trees. `-minOverlapMSA`, `-postAlignmentDivergenceQC`, and `-postAlignmentSequenceOutlierMask` can override the individual mode defaults. Existing `-strainWithinPreset 1` calls remain compatible and imply within-species mode. With `-continue 1`, the stored QC policy prevents reuse of a concatenated alignment built under different masking settings.
 

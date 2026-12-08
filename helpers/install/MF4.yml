@@ -44,6 +44,9 @@ dependencies:
   - nxtrim=0.4.3
   - porechop=0.2.4
   - spades=4.3.0
+  # Bioconda has no newer MEGAHIT than 1.2.9. installer.sh (ensure_megahit) builds the newer upstream
+  # release from source over this package, with the C++ compiler, cmake and make listed further down.
+  # If that build fails, this package stays in use.
   - megahit>=1.2.9
   - flye=2.9.7
   - metamdbg=1.4
@@ -54,6 +57,7 @@ dependencies:
   - augustus=3.5.0
   - cd-hit=4.8.1
   - mmseqs2=20.ae60e
+  # 2.2.9 does not solve here: its builds need ICU >=78, the MetaBAT2 and foldseek builds an older one
   - diamond=2.2.8
   - foldseek>=10.941cd33
   - hmmer=3.4
@@ -68,13 +72,19 @@ dependencies:
   - sortmerna=8.0.2
   - metabat2>=2.18
 
-# structural variants (-SVcaller 1; GRIDSS, -SVcaller 2, is not implemented)
+# structural variants: -SVcaller 1 delly; -SVcaller 2 Sniffles2 for long reads (delly for short reads)
   - delly=2.8.2
+  - sniffles=2.8.1
 
   # eggnog-mapper v3 is not on Bioconda/PyPI yet: pip-installed from the GitHub release below.
   # Its Cython modules are compiled at install time, so the env needs a C compiler and Cython.
   - c-compiler
   - cython>=3.0
+  # MEGAHIT is built from source (installer.sh, ensure_megahit)
+  - cxx-compiler
+  - cmake
+  - make
+  - zlib
   - biopython>=1.79
   - psutil>=5.7.0
   - xlsxwriter>=1.4.3

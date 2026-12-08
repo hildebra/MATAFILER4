@@ -239,13 +239,11 @@ iqtree	$(command -v iqtree3 || command -v iqtree2)	env:MF4phylo
 pal2nal	pal2nal.pl	env:MF4phylo
 vsearch	vsearch
 raxmlng	raxml-ng	env:MF4phylo
-#msaprobs	msaprobs
 clustalo	clustalo
 trimal	trimal	env:MF4phylo
 mafft	mafft	env:MF4phylo
 MUSCLE5	muscle	env:MF4phylo
 FAMSA	famsa	env:MF4phylo
-raxml	raxmlHPC-PTHREADS-SSE3		env:MF4phylo
 epa-ng	epa-ng	env:MF4phylo
 fasttree	FastTreeMP	env:MF4phylo
 veryfasttree	VeryFastTree	env:MF4phylo
@@ -368,16 +366,22 @@ maxBin
 microCens
 nonpareil
 mp3
-msaprobs	msaprobs	env:MF4phylo
 rnammer	rnammer
 seqtk	seqtk
 sinvict
 supertree
 zorro	zorro	env:MF4phylo
 
-#Structural variants
+#Structural variants: -SVcaller 1 delly, 2 Sniffles2 (long reads; delly for short reads)
 delly	delly
-gridss	gridss
+sniffles	sniffles
+
+#Clair3 (-SNPcaller CL3). A model is a folder name in the models the Clair3 package bundles (bin/models/ of
+#MF4clair3), or the path of a model folder (e.g. a converted Rerio model for another ONT chemistry/basecaller).
+clair3	run_clair3.sh	env:MF4clair3
+clair3ModelONT	r1041_e82_400bps_sup_v520
+clair3ModelPB	hifi_revio
+clair3ModelIll	ilmn
 
 
 #     experimental

@@ -6,10 +6,9 @@ use strict;
 
 
 use Exporter qw(import);
-use File::Copy qw(copy);
 use File::Temp qw(tempfile);
 use File::Basename qw(dirname);
-our @EXPORT_OK = qw(convertMSA2NXS runRaxMLng runRaxML readFMGdir prep40MGgenomes prepNOGSETgenomes
+our @EXPORT_OK = qw(convertMSA2NXS runRaxMLng epaNgPlacementCmd readFMGdir prep40MGgenomes prepNOGSETgenomes
 			getE100 getGenoGenes getFMG renameFMGs readNCBItax
 			runFasttree runVeryFasttree runQItree iqtreeOutputComplete cleanupIQTreeTransients
 			fixHDs4Phylo getGenoName calcDisPos2 getTreeLeafs filterMSA MSA);
@@ -95,16 +94,14 @@ sub zorroFilter{
 }
 
 #builds an MSA, including filtering etc
+#aligner numbers: 1 Clustal Omega, 2 MAFFT, 4 MUSCLE5, 5 FAMSA2 (0 was MSAProbs, which was removed)
 sub MSA{
 	my ($tmpInMSA,$tmpOutMSA2,$ncore,$clustalUse,$numSeq)  = @_;
 	($tmpInMSA, $tmpOutMSA2) = map { _shellQuote($_) } ($tmpInMSA, $tmpOutMSA2);
 	my $cmd = "";
 	if ($clustalUse==1){
 		my $clustaloBin = getProgPaths("clustalo");#= "/g/bork3/home/hildebra/bin/clustalo/clustalo-1.2.0-Ubuntu-x86_64";
-		$cmd = $clustaloBin." -i $tmpInMSA -o $tmpOutMSA2 --outfmt=fasta --threads=$ncore --force;"; #--guidetree-out $tmpTree 
-	} elsif ($clustalUse == 0) {
-		my $msapBin = getProgPaths("msaprobs");
-		$cmd = "$msapBin -num_threads $ncore $tmpInMSA > $tmpOutMSA2;";
+		$cmd = $clustaloBin." -i $tmpInMSA -o $tmpOutMSA2 --outfmt=fasta --threads=$ncore --force;"; #--guidetree-out $tmpTree
 	} elsif ($clustalUse == 2) {
 		my $mafftBin = getProgPaths("mafft");#= "/g/bork3/home/hildebra/bin/clustalo/clustalo-1.2.0-Ubuntu-x86_64";
 		$cmd = "$mafftBin --thread $ncore --quiet $tmpInMSA > $tmpOutMSA2;";
@@ -125,7 +122,7 @@ sub MSA{
 		$cmd = "$FAMSAbin -t $ncore $tmpInMSA $tmpOutMSA2  ;"; #
 		#cat input.fa | sed 's/*$//g' | sed 's/\.$//g' > input.clean.fa
 	} else {
-		die "msa option ($clustalUse) unknown)\n";
+		die "MSA program $clustalUse is not available: use 1 (Clustal Omega), 2 (MAFFT), 4 (MUSCLE5) or 5 (FAMSA2)\n";
 	}
 	#die $cmd;
 	#$cmd ="" unless (-s $tmpOutMSA2 && $continue);
@@ -754,49 +751,90 @@ sub prepNOGSETgenomes{
 }
 
 
+#ML tree with RAxML-NG 2 (the only RAxML: RAxML 8 was removed). Without bootstraps the published tree
+#is the best ML tree; with -bootstrap N it is the best ML tree with the support values of N standard
+#(Felsenstein) bootstrap replicates, which is what RAxML 8's "-b"/"-f b" produced.
 sub runRaxMLng{
 	my ($hr) = @_; my %treeOpts = %{$hr};
-	my ($mAli,$outTree,$ncore,$outgroup,$bootStrap,$useAA,$autoModel,$cont) = 
+	my ($mAli,$outTree,$ncore,$outgroup,$bootStrap,$useAA,$autoModel,$cont) =
 		($treeOpts{inMSA},$treeOpts{RAXNGtreeout},$treeOpts{ncore},$treeOpts{outgr},$treeOpts{bootStrap},$treeOpts{useAA},
 		$treeOpts{autoModel}, $treeOpts{cont});
+	$outgroup //= ""; $bootStrap //= 0;
 	my $cmd = "";
-	my ($raTmpF,$raTmpF2,$raTmpF3) = ("RXMtmp","R2XM","RX3M"); #my $raxFile = "RXMall";
-#	my $raxFile2 = "RXMsyn";
-	my $testModel = getProgPaths("modeltest");
 	my $raxmlBin = getProgPaths("raxmlng");
-	my $trDist = getProgPaths("treeDistScr");
 	my $model = "GTR+G4+I";
 	if ($useAA){
 		$model = "LG+I+G";
 	}
 	my $outTreeBasic = $outTree;
 	$outTreeBasic =~ s/\.[^\.]+$//;
-	
+	my ($qAli, $qTree, $qBasic) = map { _shellQuote($_) } ($mAli, $outTree, $outTreeBasic);
+
 	#big modeltest section..
 	my $ntaaS = "-d nt"; $ntaaS = "-d aa" if ($useAA);
 	if ($autoModel){
-		$cmd = "$testModel -p $ncore -i $mAli -t ml -T raxml $ntaaS > $outTreeBasic.MT\n";
+		my $testModel = getProgPaths("modeltest");
+		$cmd = "$testModel -p $ncore -i $qAli -t ml -T raxml $ntaaS > $qBasic.MT\n";
 		print "starting model test..\n";
 		systemW "$cmd\n";
-		my $tmp = `cat $outTreeBasic.MT`;
-		$tmp =~ m/> raxml-ng --msa.*--model (\S+)/;
+		open my $modelTest, '<', "$outTreeBasic.MT" or die "Cannot read ModelTest-NG output $outTreeBasic.MT: $!\n";
+		my $tmp = do { local $/; <$modelTest> } // '';
+		close $modelTest;
+		$tmp =~ m/> raxml-ng --msa.*--model (\S+)/
+			or die "ModelTest-NG output $outTreeBasic.MT names no RAxML-NG model\n";
 		$model = "$1";
 		#unlink("$outTreeBasic.MT");
 		print "Best model is $model\n";
 	}
-	
+
 	print "using model $model ($useAA)\n";
-	
+
 	my $contS = ""; $contS = "--redo " unless ($cont);
-	my $outgrS = ""; $outgrS = "--outgroup $outgroup" if ($outgroup ne "");
-	$cmd = "$raxmlBin --msa $mAli --force --model $model --prefix $outTree $contS $outgrS --threads $ncore --site-repeats on \n"; #--seed 52352
+	my $outgrS = ""; $outgrS = "--outgroup "._shellQuote($outgroup)." " if ($outgroup ne "");
+	# RAxML-NG's default command is the ML search (best tree in <prefix>.raxml.bestTree). --all adds the
+	# bootstrap replicates and draws their support on the best tree (<prefix>.raxml.support).
+	my ($modeS, $resultTree) = ("", "bestTree");
+	if ($bootStrap > 0){
+		($modeS, $resultTree) = ("--all --bs-trees $bootStrap ", "support");
+		print "RAxML-NG: ML search and $bootStrap bootstrap replicates\n";
+	}
+	$cmd = "$raxmlBin ${modeS}--msa $qAli --force --model $model --prefix $qTree ${contS}${outgrS}--threads $ncore --site-repeats on\n"; #--seed 52352
 	# EPA-ng accepts RAxML-NG's bestModel file, which preserves the fitted
 	# frequencies/rates used for the backbone.  Keep it beside the published
 	# tree rather than deleting it with the other transient RAxML-NG outputs.
-	$cmd .= "mv $outTree.raxml.bestTree $outTree; mv $outTree.raxml.log $outTreeBasic.log; "
-		."if [ -s $outTree.raxml.bestModel ]; then mv $outTree.raxml.bestModel $outTreeBasic.bestModel; fi\n"
-		."rm -f $outTree.raxml*";
+	# The tree is moved into place last: it is the checkpoint a rerun looks for.
+	$cmd .= "mv $qTree.raxml.log $qBasic.log; "
+		."if [ -s $qTree.raxml.bestModel ]; then mv $qTree.raxml.bestModel $qBasic.bestModel; fi\n"
+		."test -s $qTree.raxml.$resultTree\n"
+		."mv $qTree.raxml.$resultTree $qTree\n"
+		."rm -f $qTree.raxml*";
 	systemW "$cmd\n";
+	return $cmd;
+}
+
+# Job-script lines that place the query sequences of a combined (reference + query) alignment on a
+# reference tree with EPA-ng. This replaces RAxML 8's evolutionary placement ("raxml -f v"), which has
+# no counterpart in RAxML-NG. EPA-ng wants reference and query as separate alignments of equal width
+# and a fully specified model (it fits none itself), so three tools run:
+#   epa-ng --split        writes reference.fasta and query.fasta from the combined alignment
+#   raxml-ng --evaluate   fits the model on the reference alignment and tree (ref.raxml.bestModel)
+#   epa-ng                places the queries (epa_result.jplace), moved to $opt{jplace} last
+# Paths are not quoted: in job scripts they can hold shell variables such as the node-local scratch.
+sub epaNgPlacementCmd{
+	my (%opt) = @_;
+	for my $required (qw(refMSA refTree combinedMSA workDir jplace model threads)){
+		die "epaNgPlacementCmd: missing $required\n" unless defined($opt{$required}) && length($opt{$required});
+	}
+	my $epaNg = getProgPaths("epa-ng");
+	my $raxmlBin = getProgPaths("raxmlng");
+	my ($refMSA, $refTree, $work) = @opt{qw(refMSA refTree workDir)};
+	my $cmd = "mkdir -p $work\n";
+	$cmd .= "$epaNg --split $refMSA $opt{combinedMSA} --outdir $work --redo\n";
+	# auto{N}: at most N threads; RAxML-NG refuses a fixed count that is too high for a short alignment
+	$cmd .= "$raxmlBin --evaluate --msa $refMSA --tree $refTree --model $opt{model} --prefix $work/ref --threads 'auto{$opt{threads}}' --redo\n";
+	$cmd .= "$epaNg --ref-msa $work/reference.fasta --tree $refTree --query $work/query.fasta --outdir $work "
+		."--model $work/ref.raxml.bestModel --threads $opt{threads} --redo\n";
+	$cmd .= "mv $work/epa_result.jplace $opt{jplace}\n";
 	return $cmd;
 }
 
@@ -876,123 +914,6 @@ sub calcDisPos2{
 	return $avgID,\%perIDpSmpl,\%perID;
 }
 
-
-sub runRaxML{
-	my ($hr) = @_; my %treeOpts = %{$hr};
-	my ($mAli,$outTree,$ncore,$outgroup,$bootStrap,$useAA,$autoModel,$cont) = 
-		($treeOpts{inMSA},$treeOpts{RAXtreeout},$treeOpts{ncore},$treeOpts{outgr},$treeOpts{bootStrap},$treeOpts{useAA},
-		$treeOpts{autoModel}, $treeOpts{cont});
-	#my ($mAli,$bootStrap,$outgroup,$outTree,$ncore) = @_;
-	#my $cont = 0; my $useNT=1; my $useAA=0;
-	#$cont = $_[5] if (@_ > 5);
-	#$useNT = $_[6] if (@_ > 6);
-	#die "$cont\n";
-	my ($raTmpF,$raTmpF2,$raTmpF3) = ("RXMtmp","R2XM","RX3M"); #my $raxFile = "RXMall";
-#	my $raxFile2 = "RXMsyn";
-	my $testModel = getProgPaths("modeltest");
-	my $raxmlBin = getProgPaths("raxml");
-	my $trDist = getProgPaths("treeDistScr");
-	my $raxD = $outTree;$raxD=~m/([^\/]+$)/; my $trNm = $1;$trNm=~ s/\..*$// if ($trNm =~ m/\./);$raxD =~ s/[^\/]+$/${trNm}tmp\//;
-	my $raxLogD= $outTree; $raxLogD =~ s/[^\/]+$/${trNm}Logs\//;
-	#die "$raxD";
-	system "rm -rf $raxD;" unless ($cont);
-	system "mkdir -p $raxD";
-	system "mkdir -p  $raxLogD" unless (-d $raxLogD);
-	my $outGrpRXML = "";
-	if ($outgroup ne ""){$outGrpRXML = "-o $outgroup";}
-	my $raxDef = " --silent -m GTRGAMMA -p 312413 ";
-	if ($useAA){
-		$raxDef = " --silent -m PROTGAMMALG -p 312413 ";
-	}
-	
-	#raxml - on all sites
-	#die "$outTree\n";
-	if (!$cont || !-e $outTree){
-		my $tcmd="";
-		$tcmd =  "$raxmlBin -T$ncore -f d -s $mAli $raxDef -n $raTmpF -w $raxD $outGrpRXML > $raxLogD/ini.log\n";
-		#die $tcmd."\n";
-		my $expTree1 = "$raxD/RAxML_bestTree.$raTmpF";
-		$expTree1 = "$raxD/RAxML_result.$raTmpF" if ($useAA);
-		if (!-e $expTree1){print "Calculating ML tree..\n" ; system "rm -f $raxD/*$raTmpF";system $tcmd;}
-		if (!-e $expTree1 && !$useAA){#failed.. prob optimization problem, use other tree instead
-			print "Calculating ML tree with GTRGAMMAI model..\n" ;
-			$raxDef = " --silent -m GTRGAMMAI -p 3512413 ";	system "rm -f $raxD/*$raTmpF";
-			systemW "$raxmlBin -T$ncore -f d -s $mAli $raxDef -n $raTmpF -w $raxD $outGrpRXML > $raxLogD/optimized.log\n";
-		}elsif (!-e $expTree1){
-			die "Failed $tcmd\n";
-		}
-		#decide which support vals to calc
-		if ($bootStrap==0){
-			
-			print "Calculating SH support tree..\n";
-			systemW "$raxmlBin -T$ncore -f J -s $mAli $raxDef -n $raTmpF3 -w $raxD -t $expTree1 $outGrpRXML > $raxLogD/optimized.log\n";
-			system "mv $raxD/RAxML_fastTreeSH_Support.$raTmpF3 $outTree";
-		} else {
-			my $done=0; my $partBoots = "";
-			if (-e "$raxD/RAxML_bootstrap.$raTmpF2" || -e "$raxD/RAxML_bootstrap.prev.x"){
-				if (-e "$raxD/RAxML_bootstrap.$raTmpF2"){
-					my $tmp = `wc -l $raxD/RAxML_bootstrap.$raTmpF2`; $tmp =~ m/^(\d+) /; $done += $1;
-				}
-				if (-e "$raxD/RAxML_bootstrap.prev.x"){
-					my $tmp = `wc -l $raxD/RAxML_bootstrap.prev.x`; $tmp =~ m/^(\d+) /; $done += $1;
-					$partBoots="$raxD/RAxML_bootstrap.prev.x";
-				}
-				if ($done < $bootStrap){system "cat $raxD/RAxML_bootstrap.$raTmpF2 >> $raxD/RAxML_bootstrap.prev.x;rm $raxD/RAxML_bootstrap.$raTmpF2" if (-e "$raxD/RAxML_bootstrap.$raTmpF2"); }
-				
-			}
-			#die "$done < $bootStrap\n";
-			if (!$cont || $done < $bootStrap){
-				system "rm -f $raxD/*$raTmpF2"; 
-				#if ($partBoots ne ""){system "cat $partBoots >> $raxD/RAxML_bootstrap.$raTmpF2";}
-			}
-			if ($done >= $bootStrap){
-				system "mv $partBoots  $raxD/RAxML_bootstrap.$raTmpF2";
-			}
-			$bootStrap = $bootStrap - $done ;
-			if (!-e "$raxD/RAxML_bootstrap.$raTmpF2"){
-				my $bootCmd = "-N $bootStrap -b ". int(rand(10000));
-				print "Calculating bootstrap tree with $bootStrap bootstraps..\n";
-				systemW  "$raxmlBin -T$ncore -f d  -s $mAli $raxDef -n $raTmpF2 -w $raxD $bootCmd $outGrpRXML > $raxLogD/ini.log\n";
-				if ($partBoots ne ""){system "cat $partBoots >> $raxD/RAxML_bootstrap.$raTmpF2";}
-			}
-			#die;
-			system "rm -f $raxD/*$raTmpF3";
-			systemW  "$raxmlBin -T$ncore -f b  -s $mAli $raxDef -n $raTmpF3 -w $raxD -t $raxD/RAxML_bestTree.$raTmpF -z $raxD/RAxML_bootstrap.$raTmpF2 $outGrpRXML > $raxLogD/ini.log\n";
-			system "mv $raxD/RAxML_bipartitions.$raTmpF3 $outTree";
-		
-		}
-	} else {
-		print "Tree already present\n";
-	}
-	#and create distance matrix
-#	print "Calculating ML matrix from tree..\n";
-#	system "rm -f $raxD/*all"; 
-#	systemW  "$raxmlBin -T$ncore -f x -s $mAli $raxDef -n all -w $raxD -t $raxD/RAxML_bestTree.$raTmpF $outGrpRXML > $raxLogD/.log\n";
-	#die "$outDist\n";
-#	system "mv $raxD/RAxML_distances.all $outDist";
-	
-	print "Calculating tree distance matrix from tree..\n";
-	my $outDist = $outTree; $outDist =~ s/\.[^\.]+$/\.dist/;
-	#system "rm -f $raxD/*all"; 
-	#this perl script has some errors!!
-	#system  "$trDist $outTree > $outDist\n";
-#	system "mv $raxD/RAxML_distances.all $outDist";
-
-	
-	# Keep the fitted RAxML v8 information file for EPA-ng strict-backbone
-	# placement.  EPA-ng can parse this report and therefore use the exact
-	# rates/frequencies selected for the backbone rather than a generic model.
-	my $raxmlInfo = $outTree;
-	$raxmlInfo =~ s/\.[^\.]+$/\.raxml.info/;
-	my $sourceInfo = "$raxD/RAxML_info.$raTmpF";
-	if (-s $sourceInfo) {
-		copy($sourceInfo, $raxmlInfo)
-			or die "Cannot retain RAxML fitted-model report $sourceInfo as $raxmlInfo: $!\n";
-	}
-
-	#clean up
-	system "rm -rf $raxD";
-}
 
 sub getGenoGenes{
 	my $refG = $_[0];

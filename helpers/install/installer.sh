@@ -562,6 +562,90 @@ ensure_yoke() {
 	echo "Verified yoke $YOKE_VERSION in MF4"
 }
 
+# MEGAHIT: Bioconda packages 1.2.9 and nothing newer. The upstream release below has no conda package and
+# no binary. Among its changes: single-end reads were mapped once per thread in local assembly
+# (voutcn/megahit#387). It is built with the compilers of MF4 (MF4.yml) and, once the new build passed
+# MEGAHIT's own test, replaces the files of the Bioconda package in MF4. "megahit --version" still prints
+# v1.2.9, so a marker records the release and the checksum of the installed megahit_core: a build that a
+# later package update overwrote is made again. A failed build never stops the installer; MF4 then keeps
+# the MEGAHIT it has.
+MEGAHIT_TAG="r20261126"
+MEGAHIT_SHA256="6a6568338b1dce943aad08e81eedc01fd6a2a573d062ce58e820b8d7bcfcd346"
+MEGAHIT_FILES=(megahit megahit_core megahit_core_popcnt megahit_core_no_hw_accel megahit_toolkit)
+
+# checksum of the megahit_core installed in the environment at $1, empty if there is none
+megahit_core_checksum() {
+	sha256sum -- "$1/bin/megahit_core" 2>/dev/null | cut -d ' ' -f 1
+}
+
+# megahit_build PREFIX WORKDIR: download, build and test in WORKDIR, then replace MEGAHIT in PREFIX
+megahit_build() {
+	local prefix=$1 work=$2 jobs file
+	jobs="$(nproc 2>/dev/null || echo 2)"
+	((jobs > 8)) && jobs=8
+	echo "Downloading the MEGAHIT $MEGAHIT_TAG source"
+	retry_command "MEGAHIT source download" 3 15 curl -fsSL --max-time 300 -o "$work/megahit.tar.gz" \
+		"https://github.com/voutcn/megahit/archive/refs/tags/$MEGAHIT_TAG.tar.gz" || return 1
+	if [[ "$(sha256sum -- "$work/megahit.tar.gz" | cut -d ' ' -f 1)" != "$MEGAHIT_SHA256" ]]; then
+		echo "The downloaded MEGAHIT source does not have the expected checksum ($MEGAHIT_SHA256)."
+		return 1
+	fi
+	mkdir -p -- "$work/src" || return 1
+	tar -xzf "$work/megahit.tar.gz" -C "$work/src" --strip-components=1 || return 1
+	"$MAMBA_E" run -n MF4 cmake -S "$work/src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX="$work/inst" -DCMAKE_PREFIX_PATH="$prefix" || return 1
+	"$MAMBA_E" run -n MF4 cmake --build "$work/build" -j "$jobs" || return 1
+	"$MAMBA_E" run -n MF4 cmake --install "$work/build" || return 1
+	for file in "${MEGAHIT_FILES[@]}"; do
+		if [[ ! -e "$work/inst/bin/$file" ]]; then
+			echo "The MEGAHIT build has no $file."
+			return 1
+		fi
+	done
+	echo "Testing the new MEGAHIT build"
+	# --test assembles MEGAHIT's own test reads in a temporary directory, which it removes again
+	"$MAMBA_E" run -n MF4 env TMPDIR="$work" "$work/inst/bin/megahit" --test --kmin-1pass -t "$jobs" || return 1
+	# A package file in an environment is a hard link into micromamba's package cache: it is removed and
+	# written anew, never written into.
+	for file in "${MEGAHIT_FILES[@]}"; do
+		rm -f -- "$prefix/bin/$file" || return 1
+		cp -P -- "$work/inst/bin/$file" "$prefix/bin/$file" || return 1
+	done
+	rm -rf -- "$prefix/share/megahit" || return 1
+	mkdir -p -- "$prefix/share" || return 1
+	cp -R -- "$work/inst/share/megahit" "$prefix/share/megahit" || return 1
+}
+
+ensure_megahit() {
+	local prefix marker work log="$MFdir/.install_megahit.log"
+	prefix="$("$MAMBA_E" run -n MF4 sh -c 'printf "%s\n" "$CONDA_PREFIX"' 2>/dev/null)" || prefix=""
+	if [[ -z "$prefix" || ! -d "$prefix/bin" ]]; then
+		echo "WARNING: the MF4 environment could not be located; MEGAHIT $MEGAHIT_TAG was not built." >&2
+		return 0
+	fi
+	marker="$prefix/share/mf4-megahit-build"
+	if [[ -f "$marker" && "$(<"$marker")" == "$MEGAHIT_TAG $(megahit_core_checksum "$prefix" || true)" ]]; then
+		echo "Verified MEGAHIT $MEGAHIT_TAG (built from source) in MF4"
+		return 0
+	fi
+	echo "Building MEGAHIT $MEGAHIT_TAG from source in MF4 (Bioconda has only 1.2.9; this takes about 5 minutes)"
+	if ! work="$(mktemp -d "${TMPDIR:-/tmp}/mf4-megahit.XXXXXX")"; then
+		echo "WARNING: no temporary directory for the MEGAHIT build; MF4 keeps the MEGAHIT it has." >&2
+		return 0
+	fi
+	if megahit_build "$prefix" "$work" >"$log" 2>&1; then
+		printf '%s\n' "$MEGAHIT_TAG $(megahit_core_checksum "$prefix" || true)" > "$marker"
+		rm -f -- "$log"
+		echo "Installed MEGAHIT $MEGAHIT_TAG in MF4"
+	else
+		echo "WARNING: MEGAHIT $MEGAHIT_TAG could not be built; MF4 keeps the MEGAHIT it has (Bioconda 1.2.9" \
+			"unless an earlier build is installed). Last lines of the log:" >&2
+		tail -n 15 -- "$log" >&2
+		echo "Full log: $log" >&2
+	fi
+	rm -rf -- "$work"
+}
+
 # best effort: name a newer eggNOG-mapper release than the one MF4.yml pins
 report_newest_eggnog_mapper() {
 	local newest
@@ -632,6 +716,7 @@ verify_environment_tools MF4 "$INSTdir/MF4.yml" "mOTUs profiling" \
 ensure_eggnog_mapper
 report_newest_eggnog_mapper
 ensure_yoke
+ensure_megahit
 
 if [[ -z "$HOSTILE_DB" ]]; then
 	skip_database Hostile hostileDB
@@ -651,6 +736,8 @@ fi
 
 ensure_environment MF4gtdbtk "$INSTdir/GTDBTK.yml"
 ensure_environment MF4semibin "$INSTdir/SemiBin.yml"
+# Clair3 (-SNPcaller CL3): a failure does not stop the installer, the other consensus callers do not need it
+ensure_optional_environment MF4clair3 "$INSTdir/clair3.yml"
 ensure_genomeface_environment
 ensure_environment MF4scgbinner "$INSTdir/SCGBinner.yml"
 # SCGBinner's PyTorch is the pip wheel in SCGBinner.yml, not a conda dependency

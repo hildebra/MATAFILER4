@@ -823,8 +823,8 @@ die "-fastaSplit must be a positive count or a size in M or G such as 500M\n" #s
 	unless $fastaSplits =~ /^\d+[MG]?$/ && $fastaSplits !~ /^0+[MG]?$/;
 die "-fastaSplitBigDB must be a positive count or a size in M or G such as 100M\n"
 	unless $fastaSplitsBig =~ /^\d+[MG]?$/ && $fastaSplitsBig !~ /^0+[MG]?$/;
-die "-SNPcaller must be either MPI or FB\n"
-	unless $SNPcaller eq "MPI" || $SNPcaller eq "FB";
+die "-SNPcaller must be MPI, FB or CL3\n"
+	unless $SNPcaller eq "MPI" || $SNPcaller eq "FB" || $SNPcaller eq "CL3";
 die "-doMags must be 0 or 1\n" unless $doMags == 0 || $doMags == 1;
 die "-doStrains must be 0 or 1\n" unless $doStrains == 0 || $doStrains == 1;
 parse_function_table_list($funcTablesSpec, "-funcTables scheme", function_table_scheme_names()); #dies on an unknown scheme

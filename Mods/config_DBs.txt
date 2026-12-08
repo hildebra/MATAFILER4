@@ -29,7 +29,7 @@ FMGdir	[MFLRDir]/bin/fetchMG/
 protal_db
 ## Compatibility key names are retained for existing site/user configurations.
 ## <--db_dir>/<--index> of MetaPhlAn; installer.sh downloads it here.
-metPhl2_db	[DBDir]/MP4/mpa_vJan25_CHOCOPhlAnSGB_202503
+metPhl2_db	[DBDir]/MP4/mpa_vJan26_CHOCOPhlAnSGB_202611	#MetaPhlAn 4.3
 ## mOTUs, CheckM2 and GTDB-Tk databases sit in folders named by database version (which tool versions
 ## use which: helpers/install/dbVersions.pl), so installations of different versions can share one DBDir.
 ## Parent directory containing db_mOTU/; installer.sh downloads it here.
