@@ -280,6 +280,39 @@ sub pileupcall{
 	return (\@allDeps2, \@chunkFiles, $cmdAll2);
 }
 
+# Clair3 (-SNPcaller CL3): one call over the whole mapping, in the MF4clair3 environment, instead of the
+# region chunks of pileupcall. --haploid_sensitive reports every alternative allele Clair3 accepts, minor
+# ones included (a 1/1 call needs the allele to dominate the reads), with FORMAT/AD and AF for vcf2fna.
+# Returns the same (dependencies, chunk files, command) as pileupcall; the one "chunk" is the Clair3 VCF.
+sub clair3call{
+	my ($mapping, $tag, $SNPIHR, $tmpOut, $threads) = @_;
+	die "Clair3 mapping is not defined\n" unless defined($mapping) && length($mapping);
+	my $technology = $tag eq "sup-" ? ($SNPIHR->{SeqTechSuppl} // "") : ($SNPIHR->{SeqTech} // "");
+	my ($platform, $modelKey) = $technology eq "ONT" ? ("ont", "clair3ModelONT")
+		: $technology eq "PB" ? ("hifi", "clair3ModelPB")
+		: ("ilmn", "clair3ModelIll");
+	my $model = getProgPaths($modelKey);
+	# a model name is a folder of the models the Clair3 package bundles
+	$model = "\$CONDA_PREFIX/bin/models/$model" unless $model =~ m{/};
+	my $clair3 = getProgPaths("clair3");
+	my $qual = $SNPIHR->{minCallQual} // 2;
+	$threads = 1 unless defined($threads) && $threads =~ /^\d+$/ && $threads > 0;
+	my $chunk = "$tmpOut.${tag}0.vcf.gz";
+	my $outDir = "$tmpOut.${tag}clair3";
+	if (!$SNPIHR->{overwrite} && -s $chunk && (-s "$chunk.tbi" || -s "$chunk.csi")) {
+		return ([], [$chunk], "");
+	}
+	my $cmd = "echo \"Clair3 calls on $tag$platform reads (model $model)\"\nrm -rf $outDir $chunk $chunk.tbi $chunk.csi\n";
+	# a subshell: the MF4clair3 environment must not stay active for bcftools and vcf2fna
+	$cmd .= "(\n$clair3 --bam_fn=$mapping --ref_fn=$SNPIHR->{assembly} --threads=$threads --platform=$platform "
+		."--model_path=$model --output=$outDir --sample_name=$SNPIHR->{smpl} --include_all_ctgs "
+		."--haploid_sensitive --no_phasing_for_fa --qual=$qual\n)\n";
+	$cmd .= "test -s $outDir/merge_output.vcf.gz\n"
+		."mv $outDir/merge_output.vcf.gz $chunk\nmv $outDir/merge_output.vcf.gz.tbi $chunk.tbi\n"
+		."rm -rf $outDir\necho \"Finished Clair3 $tag\"\n\n";
+	return ([], [$chunk], $cmd);
+}
+
 sub _coverage_file_for_mapping {
 	my ($mapping, $label, $allowPendingInputs) = @_;
 	my $coverage = $mapping;
@@ -341,6 +374,7 @@ sub SNPconsensus_vcf{
 		: (exists($SNPIHR->{hasPrimaryRds}) ? ($SNPIHR->{hasPrimaryRds} ? 1 : 0) : 1);
 	my $normalizeIndel = 1; $normalizeIndel = $SNPIHR->{normIndels} if (exists($SNPIHR->{normIndels})) ;
 	my $onlyNormalize = 0;
+	my $useClair3 = uc($SNPIHR->{SNPcaller}) eq "CL3" ? 1 : 0;
 
 	$memPJob = $SNPIHR->{memPJob} || 0;
 	my $SNPstone = $SNPIHR->{STOconSNP} // "";
@@ -521,7 +555,7 @@ sub SNPconsensus_vcf{
 		my $runtimeJobs = scalar(@curReg);
 		my $bedPrefix = "$qsubDirE/$smplNm.";
 		$xtra .= "rm -f ${bedPrefix}*.bed\n";
-		for my $scope (grep { $_->{run} } @snpScopes) {
+		for my $scope (grep { $_->{run} && !$useClair3 } @snpScopes) {
 			my $depthArg = $scope->{name} eq 'primary' && length($contigDepthF)
 				? " --depth $contigDepthF" : "";
 			my $outputPrefix = $bedPrefix.$scope->{tag};
@@ -566,10 +600,12 @@ sub SNPconsensus_vcf{
 		$scopeCmd .= "$smtBin view -@ $samcores -T $refFA -C -F 0x600 -o $scope->{call_mapping} $scope->{mapping}\n"
 			."$smtBin index -@ $samcores $scope->{call_mapping}\n" if $scope->{call_mapping} ne $scope->{mapping};
 		$scopeCmd .= $scope->{region_cmd} || "";
-		my ($deps, $chunks, $pileCmd) = pileupcall(
-			[$scope->{call_mapping}], $scope->{tag}, $SNPIHR, $QSBoptHR,
-			$scrDir, $scope->{tmp_out}, $myParL, \@curReg, $reportVCFonly,
-		);
+		my ($deps, $chunks, $pileCmd) = $useClair3
+			? clair3call($scope->{call_mapping}, $scope->{tag}, $SNPIHR, $scope->{tmp_out}, $actualCores)
+			: pileupcall(
+				[$scope->{call_mapping}], $scope->{tag}, $SNPIHR, $QSBoptHR,
+				$scrDir, $scope->{tmp_out}, $myParL, \@curReg, $reportVCFonly,
+			);
 		push @allDeps2, @{$deps};
 		$scope->{chunks} = $chunks;
 		$cmdAll .= $scopeCmd.$pileCmd if !$onlyNormalize;
@@ -713,8 +749,11 @@ sub SVcall_vcf{
 	
 	my $SVcallerFlag = "";
 	if ($mode == 1){	$SVcallerFlag = "DL"; #delly
-	}elsif ($mode == 2){	$SVcallerFlag = "GY"; # gridss
+	}elsif ($mode == 2){	$SVcallerFlag = "SN"; #Sniffles2 for long reads, delly for short reads
 	}else {die"Invalid callSVs option: $mode\n";}
+	my $isLongRead = sub { my $technology = $_[0] // ""; return $technology eq "PB" || $technology eq "ONT"; };
+	my $snifflesPrimary = $mode == 2 && $isLongRead->($SNPIHR->{SeqTech});
+	my $snifflesSupport = $mode == 2 && $isLongRead->($SNPIHR->{SeqTechSuppl});
 	invalidate_sample_completion($SNPIHR->{sampleRoot}) if $SNPIHR->{sampleRoot};
 	my $bcftBin = getProgPaths("bcftools");
 
@@ -734,7 +773,7 @@ sub SVcall_vcf{
 	#my $SVout= $SNPIHR->{vcfSVfile};
 	#my $cmdFTag = $SNPIHR->{cmdFileTag};
 	my $maxSNPcores= $SNPIHR->{maxCores};
-	$maxSNPcores=1 if ($mode ==1); #currently limiting SVcalls to 1
+	$maxSNPcores=1 unless ($snifflesPrimary || $snifflesSupport); #delly runs single-threaded
 	my $actualCores = $maxSNPcores;
 	my $samCores = $maxSNPcores;
 	#infer outdir
@@ -776,13 +815,23 @@ sub SVcall_vcf{
 	$xtra .= "$smtBin faidx $refFA;\n" unless (-s "$refFA.fai");
 	$xtra .= "echo \"Creating c/bams indexes primary reads\"\n";
 	
+	# Sniffles2 reads CRAM itself (with the reference); delly gets a BAM
+	my $indexCram = sub {
+		my ($cram) = @_;
+		return "if [ ! -s $cram.crai ]; then rm -f $cram.crai; $smtBin index -@ $samCores $cram; fi\n";
+	};
 	if ($SNPIHR->{bamcram} eq "cram"){ #create index for bam/cram
-		#$xtra .= "if [ ! -e $tar[0].crai ] || [ ! -s $tar[0].crai ]; then rm -f $tar[0].crai; $smtBin index -@ $samcores  $tar[0]; fi\n";
-		if ($callPrimary) {
+		if ($callPrimary && $snifflesPrimary) {
+			$xtra .= $indexCram->($tar[0]);
+			$bamTmp = $tar[0];
+		} elsif ($callPrimary) {
 			$xtra .= "#uncramming already stored results..\n" . cram2bsam("$tar[0]",$refFA,$bamTmp,1,$samCores) ."\n" ;
 			$xtra .= "$smtBin index -@ $samCores  $bamTmp;\n";
 		}
-		if (@tarS ){
+		if (@tarS && $snifflesSupport) {
+			$xtra .= $indexCram->($tarS[0]);
+			$bamTmpS = $tarS[0];
+		} elsif (@tarS ){
 			##also consider creating bams for suppl mappings
 			$xtra .= "#uncramming supplemental mappings ..\n" . cram2bsam("$tarS[0]",$refFA,$bamTmpS,1,$samCores) ."\n" ;
 			$xtra .= "$smtBin index -@ $samCores  $bamTmpS;\n";
@@ -803,26 +852,49 @@ sub SVcall_vcf{
 		
 
 	my $cmd = "";
-	if ($mode == 1){ #delly..
+	# Sniffles2: --all-contigs, otherwise it skips every contig shorter than 1 Mb (most of a metagenome);
+	# --mosaic with --mosaic-include-germline reports SVs carried by a minority of the reads as well as
+	# those of the majority. The .snf file keeps the candidates for a later multi-sample call
+	# ("sniffles --input a.snf b.snf ... --vcf multi.vcf"), e.g. across the samples of a time series.
+	my $snifflesCmd = sub {
+		my ($input, $outBcf, $snf, $label) = @_;
+		my $snifflesBin = getProgPaths("sniffles");
+		my $vcf = "$tmpdir/$label.sniffles.vcf.gz";
+		return "echo \"$label Sniffles2 call\";\n$snifflesBin --input $input --reference $refFA --vcf $vcf --snf $snf "
+			."--threads $samCores --sample-id $SNPIHR->{smpl} --all-contigs --mosaic --mosaic-include-germline\n"
+			."$bcftBin view -O b -o $outBcf $vcf\ntest -s $outBcf\n";
+	};
+	my ($snfPrimary, $snfSupport) = ("", "");
+	my $dellyCmd = sub {
+		my ($technology, $input, $outBcf, $label) = @_;
 		my $dellyBin = getProgPaths("delly");
 		#delly call -g hg38.fa input.bam > delly.vcf
-		my $primaryTechnology = $SNPIHR->{SeqTech} // "";
-		my $dmode = "call"; $dmode = "lr" if ($primaryTechnology eq "PB" || $primaryTechnology eq "ONT");
-		$cmd .= "echo \"main delly2 call\";\n$dellyBin $dmode -g $refFA $bamTmp | $bcftBin view -O b -o $tmpVCF -\ntest -s $tmpVCF\n" if $callPrimary;
-		
-		if (@tarS){#suppl mappings..
-			my $supportTechnology = $SNPIHR->{SeqTechSuppl} // "";
-			$dmode = "call"; $dmode = "lr" if ($supportTechnology eq "PB" || $supportTechnology eq "ONT");
-			$cmd .= "echo \"supplemental delly call\";\n$dellyBin $dmode -g $refFA $bamTmpS | $bcftBin view -O b -o $tmpVCFS -\ntest -s $tmpVCFS\n";
+		my $dmode = $isLongRead->($technology) ? "lr" : "call";
+		return "echo \"$label delly2 call\";\n$dellyBin $dmode -g $refFA $input | $bcftBin view -O b -o $outBcf -\ntest -s $outBcf\n";
+	};
+	if ($callPrimary) {
+		if ($snifflesPrimary) {
+			$snfPrimary = "$tmpdir/SV.$SNPIHR->{smpl}.snf";
+			$cmd .= $snifflesCmd->($bamTmp, $tmpVCF, $snfPrimary, "main");
+		} else {
+			$cmd .= $dellyCmd->($SNPIHR->{SeqTech}, $bamTmp, $tmpVCF, "main");
 		}
-
-	} else{ #gridss..
-		die "Gridss not implemented yet";
+	}
+	if (@tarS){#suppl mappings..
+		if ($snifflesSupport) {
+			$snfSupport = "$tmpdir/SV.sup-$SNPIHR->{smpl}.snf";
+			$cmd .= $snifflesCmd->($bamTmpS, $tmpVCFS, $snfSupport, "supplemental");
+		} else {
+			$cmd .= $dellyCmd->($SNPIHR->{SeqTechSuppl}, $bamTmpS, $tmpVCFS, "supplemental");
+		}
 	}
 
 
 	#cleanup..
 	$cmd .= "if [ ! -d $outD ] ; then mkdir -p $outD; fi\n"; #create final outdir..
+	my $finalSnf = sub { my ($bcf) = @_; (my $snf = $bcf) =~ s/\.bcf$//; return "$snf.snf"; };
+	$cmd .= "mv $snfPrimary ".$finalSnf->($SNPIHR->{vcfSVfile})."\n" if length($snfPrimary);
+	$cmd .= "mv $snfSupport ".$finalSnf->($SNPIHR->{vcfSVfileS})."\n" if length($snfSupport);
 	$cmd .= "\n#Finalize by moving to final location\nmv $tmpVCF $SNPIHR->{vcfSVfile}\ntest -s $SNPIHR->{vcfSVfile}\n" if $callPrimary;
 	if (@tarS){
 		$cmd .= "mv $tmpVCFS $SNPIHR->{vcfSVfileS}\ntest -s $SNPIHR->{vcfSVfileS}\n";

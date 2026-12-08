@@ -159,11 +159,12 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 
 | Environment | Main purpose |
 |---|---|
-| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, ENA/SRA download tools |
+| `MF4` | Main MATAFILER4 environment: read processing, mapping, assembly, gene prediction, gene catalogue, eggNOG-mapper and yoke, Kraken2, Protal, mOTUs, MetaBAT2, canopy, delly, Sniffles2, ENA/SRA download tools |
 | `MF4phylo` | Phylogenetic tools for `buildTree5.pl` and the strain scripts; also the tools of `buildTree5.pl` options that `MF4` has as well (Clustal Omega, MSAprobs, vsearch, DIAMOND, pprodigal, HMMER), since `buildTree5.pl` runs in `MF4phylo` |
 | `MF4checkm2` | CheckM2, MetaPhlAn, and R with the packages of MATAFILER's R scripts |
 | `MF4gtdbtk` | GTDB-Tk 2.6 (R226 reference data) |
 | `MF4semibin` | SemiBin2 (CPU build of PyTorch) |
+| `MF4clair3` | Clair3 for `-SNPcaller CL3`, with its bundled models (CPU build of PyTorch, about 3 GB). If it cannot be installed, the installer warns and continues |
 | `MF4scgbinner` | SCGBinner (pinned to Python 3.9 / numpy 1.19, with the CPU wheel of PyTorch 2.0.0) |
 | `MF4genomeface` | Optional, only with `--with-genomeface`: GenomeFace (GPU); uses an external NERSC package channel |
 

@@ -1,0 +1,12 @@
+name: MF4clair3
+channels:
+  - conda-forge
+  - bioconda
+# Clair3, the consensus variant caller of -SNPcaller CL3 (about 3 GB). Its own environment: it brings
+# Python 3.11, PyTorch and samtools/HTSlib 1.25, while delly and MetaBAT2 in MF4 need HTSlib 1.24.
+# The package bundles the HKU models and ONT's R10.4.1 models in bin/models/ (config keys clair3Model*).
+# Versions checked with a dry-run solve (micromamba 2.9, 2026-12-08).
+dependencies:
+  - clair3=2.0.6
+  # MATAFILER runs Clair3 on CPU nodes: without this pin a node with a GPU driver gets the CUDA build
+  - pytorch=*=cpu*

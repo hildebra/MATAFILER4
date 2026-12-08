@@ -523,7 +523,7 @@ my $individualVar = "AssmblGrps";
 
 #SNP calling
 my $minSNPDepth = 2; #changed to two: seems to give better results
-my $minSNPCallQual = 20; #this is weak evidence in metag context
+my $minSNPCallQual = -1; #-1: the caller's default, 20 (weak evidence in metag context); 2 for Clair3 (CL3)
 my $useAdaptiveQual = 0.0; #adaptive quality filtering in vcf2fna (based on depth)? Default: 0 (deactivated)
 my $depthFilterScale =0.15; # if DP < mean contig depth *x, filter. Default: 0.15
 my $indelRange = 5; #SNPs in range of X bp indels will be excluded
@@ -819,8 +819,10 @@ if (!$treeOOMMaxMemGBSpecified) {
 	}
 }
 die "Unexpected positional arguments: @ARGV\n" if @ARGV;
-die "-SNPcaller must be MPI or FB\n"
-	unless $SNPcaller eq 'MPI' || $SNPcaller eq 'FB';
+die "-SNPcaller must be MPI, FB or CL3\n"
+	unless $SNPcaller eq 'MPI' || $SNPcaller eq 'FB' || $SNPcaller eq 'CL3';
+# Clair3's QUAL is on another scale than bcftools' and FreeBayes' (true calls from about 4 up to 35)
+$minSNPCallQual = ($SNPcaller eq 'CL3' ? 2 : 20) if $minSNPCallQual == -1;
 $lConsFNA = "genes.shrtHD.SNPc.${SNPcaller}.fna.gz";
 $lConsCTG = "contig.SNPc.${SNPcaller}.fna.gz";
 $lConsFAA = "proteins.shrtHD.SNPc.${SNPcaller}.faa.gz";

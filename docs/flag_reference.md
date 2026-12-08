@@ -236,14 +236,14 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-SNPmem` | integer | `0` | stable | memory per assigned core, in GB |
 | `-redoGeneExtrSNP` | integer | `0` | stable | Rebuild gene and protein sequences derived from consensus SNPs. |
 | `-SNPjobSsplit` | integer | `0` | stable | parallel jobs per sample; 0 estimates 1-10 jobs from alignment size (capped by -SNPcores) |
-| `-SNPminCallQual` | integer | `20` | stable | Minimum variant quality used for consensus calls. |
+| `-SNPminCallQual` | integer | `20` (`2` with `-SNPcaller CL3`) | stable | Minimum variant quality used for consensus calls. Clair3's QUAL is on another scale; with CL3 it is also Clair3's `--qual`. |
 | `-SNPsaveVCF` | integer | `1` | stable | save vcf of SNP calles? DEfault : 1 |
 | `-SNPsaveConsFasta` | integer | `0` | stable | Save consensus fasta from vcf calls? Default: 0 -> too large, can be quickly recreated.. |
-| `-SNPcaller` | string | `"MPI"` | stable | Consensus variant caller: MPI for mpileup or FB for FreeBayes. |
+| `-SNPcaller` | string | `"MPI"` | stable | Consensus variant caller: MPI for bcftools mpileup, FB for FreeBayes, CL3 for Clair3 (environment `MF4clair3`; reports minor alleles with their frequency; models in config keys `clair3ModelONT`, `clair3ModelPB`, `clair3ModelIll`). |
 | `-SNPcores` | integer | `10` | stable | Maximum cores used by consensus SNP calling. |
 | `-SNPconsMinDepth` | integer | `0` | stable | how many reads coverage to include position for consensus call? |
 | `-SNPnormINDEL` | integer | `1` | stable | using bcftools norm to left-align indels |
-| `-SVcaller` | integer | `0` | stable | calling structural variants: 1=delly, 2=gridss (not implemented). Default (0). |
+| `-SVcaller` | integer | `0` | stable | Structural variants on the assembly: 1 = delly; 2 = Sniffles2 for long reads (ONT, PacBio) with delly for short reads. Sniffles2 runs with `--all-contigs --mosaic --mosaic-include-germline` and also keeps its `.snf` file for multi-sample calls. 0 = none. |
 
 ## Functional profiling (diamond)
 
@@ -406,7 +406,7 @@ Gene-catalog construction and downstream gene-catalog annotation/MGS orchestrati
 | `-useCheckM2` | integer | `1` | stable | 1: use checkM2 completeness predictions, Default: 1 |
 | `-useCheckM1` | integer | `0` | stable | 1: use checkM completeness predictions, Default: 0 |
 | `-doStrains` | integer | `0` | advanced/internal | 1: calculate intraSpecific phylogenies on each MGS |
-| `-SNPcaller` | string | `MPI` | stable | Consensus caller whose compressed MATAF4 outputs are used by the downstream strain workflow; accepted values are `MPI` and `FB`. |
+| `-SNPcaller` | string | `MPI` | stable | Consensus caller whose compressed MATAF4 outputs are used by the downstream strain workflow; accepted values are `MPI`, `FB` and `CL3`. |
 | `-doMags` | integer | `1` | stable | 1: start canopy clustering, metabat2 & subsequent merging into MGS |
 | `-canopyAutoCorr` | float | `0.15` | stable | canopy clustering parameter to filter autocorrelated genes prior to canopy clustering |
 | `-funcTables` | string list | `KEGG,CZy,TCDB,ABRc,VFA,VFB,emKO,emNOG` | stable | passed to `MGS.pl -funcTables`: annotation schemes for the per-MAG function tables of each MGS (yoke); `0`: none |
@@ -471,7 +471,7 @@ MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestra
 | `-strains` | integer | `0` | stable | 1: calc instra species strain phylogenies. Default: 0 |
 | `-redo` | string | `none` | stable | `none` resumes; `cluster` rebuilds clusters, Canopy and dependent products; `tax` rebuilds taxonomy/abundance; `tree`/`input` rebuild the enabled strain workflow at that stage; `all` rebuilds all enabled stages |
 | `-prepareMosaicLoci` | integer | `1` | stable | 1: confirm Mosaic loci/outgroups before strain analysis; 0: keep same-NOG seed clusters separate |
-| `-SNPcaller` | string | `MPI` | stable | consensus caller whose inputs are forwarded to `strain_within.pl`: `MPI` or `FB` |
+| `-SNPcaller` | string | `MPI` | stable | consensus caller whose inputs are forwarded to `strain_within.pl`: `MPI`, `FB` or `CL3` |
 | `-useCheckM2` | integer | `0` | stable | CheckM2 default qual checking of MAGs/MGS |
 | `-useCheckM1` | integer | `1` | stable | CheckM default qual checking of MAGs/MGS |
 | `-binSpeciesMG` | integer | `2` | stable | 0=no, 1=metaBat2, 2=SemiBin, 3: MetaDecoder, 4 ,5 |
@@ -514,7 +514,7 @@ Phase-I input contracts use cross-node-stable file identity: canonical path, ino
 | `-MGSabundance` | string | auto | stable | Explicit MGS abundance matrix, recommended for a nonstandard guide location. |
 | `-clusterID` | integer | `95` | stable | Gene-catalogue clustering identity; must be 1–100. |
 | `-MGset` | string | `FMG` | stable | Marker-gene set; accepted values are `GTDB` and `FMG`. |
-| `-SNPcaller` | string | `MPI` | stable | Select caller-specific compressed consensus FASTA/VCF inputs; accepted values are `MPI` and `FB`. |
+| `-SNPcaller` | string | `MPI` | stable | Select caller-specific compressed consensus FASTA/VCF inputs; accepted values are `MPI`, `FB` and `CL3`. |
 | `-MGSphylo` | string | `""` | stable | Source MGS tree forwarded for fallback outgroup selection. |
 | `-tmpD` | string | `""` | stable | Node-local temporary directory. |
 | `-submit` | integer | `0` | stable | Submit generated work (`1`) or perform a dry run (`0`). |
@@ -575,7 +575,7 @@ Questionable sample-locus observations are masked first. A sample still carrying
 | `-forceSNPcalls` | integer | `0` | advanced | Force regeneration of consensus FASTA from VCF. |
 | `-preCompConsSNP` | integer | `0` | advanced | Precompute consensus SNPs in this many blocks; `0` disables it. |
 | `-minSNPDepth` | integer | `2` | stable | Minimum SNP depth. |
-| `-minSNPCallQual` | integer | `20` | stable | Minimum SNP call quality. |
+| `-minSNPCallQual` | integer | `20` (`2` with `-SNPcaller CL3`) | stable | Minimum SNP call quality. |
 | `-skipIndels` | integer | `1` | stable | Exclude indels from consensus processing. |
 | `-SNPadaptiveQual` | float | `0` | advanced | Adaptive depth-based quality filtering; `0` disables it. |
 | `-SNPdepthFilterScale` | float | `0.15` | stable | Filter when depth is below mean contig depth multiplied by this value. |

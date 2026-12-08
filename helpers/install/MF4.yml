@@ -72,8 +72,9 @@ dependencies:
   - sortmerna=8.0.2
   - metabat2>=2.18
 
-# structural variants (-SVcaller 1; GRIDSS, -SVcaller 2, is not implemented)
+# structural variants: -SVcaller 1 delly; -SVcaller 2 Sniffles2 for long reads (delly for short reads)
   - delly=2.8.2
+  - sniffles=2.8.1
 
   # eggnog-mapper v3 is not on Bioconda/PyPI yet: pip-installed from the GitHub release below.
   # Its Cython modules are compiled at install time, so the env needs a C compiler and Cython.

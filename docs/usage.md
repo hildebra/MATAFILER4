@@ -298,6 +298,58 @@ Mouse16t1	SubDir3		M16
 MATAFILER4 can be used for a bulk of tasks not directly related to initial assembly, profiling or MAGs, but often related to postprocessing these. Two usage scenarios (map2tar and building phylogenies) are listed below.
 
 
+### Variants on the assembly: wrong bases and new alleles
+
+`-getAssemblConsSNP 1` calls variants of each sample's reads against its assembly
+(`-getAssemblConsSNPsuppRds 1`: of the support reads), in `<SmplID>/SNP/`.
+`allSNP.<caller>.vcf.gz` holds the variants (with `-SNPsaveVCF 1`). Two kinds of record
+matter most:
+
+- **The assembly has the wrong base:** the alternative allele carries most of the
+  reads (allele frequency above 0.5). The consensus FASTA (`-SNPsaveConsFasta 1`)
+  corrects these bases.
+- **A different allele is present, or arises in a time series:** the alternative
+  allele carries a minority of the reads. Map all samples of a time series onto the
+  same assembly (one `AssmblGrps` group), then compare the allele frequency
+  (`FORMAT/AF`, or `FORMAT/AD`) of a site between the samples.
+
+The three callers (`-SNPcaller`) differ in what they report:
+
+| Caller | Reads | Reports |
+|---|---|---|
+| `MPI` (default; bcftools, haploid consensus caller) | all | sites where the majority allele differs from the assembly. A minority allele is not reported until it is the majority. With ONT reads (preset `-X ont`) no indels |
+| `FB` (FreeBayes, pooled-continuous mode) | all | alleles in at least 10 % of the reads (`-F 0.1`), major and minor (not part of the test below) |
+| `CL3` (Clair3 2.0.6, environment `MF4clair3`) | best for ONT and PacBio HiFi | major and minor alleles (down to about 8 % of the reads), SNPs and indels, with `AD` and `AF` |
+
+On a synthetic test (two strains at 70 % and 30 %, 40x PacBio HiFi-like reads on
+60-kb contigs), Clair3 reported all 45 majority SNPs, 28 of 30 minority SNPs at
+their true frequency (mean AF 0.32), and all 30 one-base homopolymer indels.
+bcftools reported 38 of the majority SNPs, 29 of the indels and none of the
+minority SNPs; with the ONT preset it reported 44 SNPs and no indels.
+
+Clair3 runs with `--haploid_sensitive --include_all_ctgs --no_phasing_for_fa`,
+once over the whole mapping on `-SNPcores` threads. Its model follows the read
+technology of the map file: config keys `clair3ModelONT` (default
+`r1041_e82_400bps_sup_v520`, ONT R10.4.1 SUP), `clair3ModelPB` (`hifi_revio`) and
+`clair3ModelIll` (`ilmn`). The value is a folder name among the models the Clair3
+package bundles, or the path of a model folder. A model that does not match the
+chemistry and basecaller of the reads costs accuracy, so set it in your site config
+for older ONT data (converted Rerio models:
+<https://www.bio8.cs.hku.hk/clair3/clair3_models_rerio_pytorch/>). Clair3 was
+trained on single genomes, not on metagenomes. Its QUAL is on another scale, so
+`-SNPminCallQual` defaults to 2 with CL3 (20 otherwise).
+
+`-SVcaller` adds structural variants (`<SmplID>/SV/allSV.<caller>.bcf`). `1` is
+delly (`delly lr` for long reads). `2` is Sniffles2 for long reads, with delly for
+short reads. Sniffles2 runs with `--all-contigs` (without it, it skips every contig
+shorter than 1 Mb) and `--mosaic --mosaic-include-germline`, so SVs carried by a
+minority of the reads are reported too (`VAF` in `INFO`). It also keeps
+`allSV.SN.snf`. For a time series, call the SVs of several samples together:
+
+```bash
+sniffles --input sampleA/SV/allSV.SN.snf sampleB/SV/allSV.SN.snf --vcf timeseries.SV.vcf
+```
+
 ### map2tar mode
 
 - This mode maps the reads to `reference` genomes, e.g. from a mock community. This allows a fast profiling for specific purposes. The mode switches off assembly-based processes.

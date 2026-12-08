@@ -754,6 +754,8 @@ fi
 
 ensure_environment MF4gtdbtk "$INSTdir/GTDBTK.yml"
 ensure_environment MF4semibin "$INSTdir/SemiBin.yml"
+# Clair3 (-SNPcaller CL3): a failure does not stop the installer, the other consensus callers do not need it
+ensure_optional_environment MF4clair3 "$INSTdir/clair3.yml"
 ensure_genomeface_environment
 ensure_environment MF4scgbinner "$INSTdir/SCGBinner.yml"
 # SCGBinner's PyTorch is the pip wheel in SCGBinner.yml, not a conda dependency
