@@ -35,7 +35,7 @@ file strucuture	globalTmpDir	string	""""""	stable	$sharedTmpDirP	absolute path t
 file strucuture	nodeTmpDir	string	""""""	stable	$nodeTmpDirBase	absolute path to tmp dir on local HDD of each executing node
 file strucuture	nodeHDDspace	string	30	stable	$MFconfig{nodeHDDspace}	HDD tmp space to be requested for each node (in Gb). Some systems don't support this
 file strucuture	legacyFolders	integer	0	stable	$MFconfig{oldStylFolders}	legacy option, controls if output folders will use the read dir as name (1) or the name in the mapping file (0). Default=0
-preprocessing (cleaning reads etc)	usePorechop	integer	0	stable	$MFopt{usePorechop}	adapter rm for Nanopore.. should actually be automatically with newer sdm (not implemented)
+preprocessing (cleaning reads etc)	useFastplong,usePorechop	integer	0	stable	$MFopt{useFastplong}	fastplong trims the adapters of long reads (ONT, PacBio) before sdm; -usePorechop is the former name (Porechop was replaced)
 preprocessing (cleaning reads etc)	inputFQregex1	string	'.*1\.f[^\.]*q\.gz$'	stable	$MFconfig{rawFileSrchStr1}	regex for detecting read pair 1 in input fastq files
 preprocessing (cleaning reads etc)	inputFQregex2	string	'.*2\.f[^\.]*q\.gz$'	stable	$MFconfig{rawFileSrchStr2}	regex for detecting read pair 2 in input fastq files
 preprocessing (cleaning reads etc)	inputFQregexSingle	string	""""""	stable	$MFconfig{rawFileSrchStrSingl}	regex for detecting single end reads in input fastq files

@@ -197,7 +197,7 @@ fasterq-dump	fasterq-dump
 vdb-validate	vdb-validate
 rsync	rsync
 trimomatic	[MFLRDir]/bin/trimmomatic-0.36.jar
-porechop	porechop
+fastplong	fastplong	#-useFastplong: adapter trimming of long reads
 bzip2	bzip2
 #tabix	tabix
 

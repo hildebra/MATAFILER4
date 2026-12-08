@@ -1574,8 +1574,9 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	my $supportCleanPending = ($map{$curSmpl}{SupportReads} || '') ne ''
 		&& !-e "$smplTmpDir/seqClean/filterSupplDone.stone";
 	my $seqCleanFlag = $stagedReadsAnalysisFlag && ($primaryCleanPending || $supportCleanPending) ? 1 : 0;
-	my $porechopFlag = 0;
-	$porechopFlag = 1 if ($MFopt{usePorechop} && $stagedReadsAnalysisFlag && !-e "$smplTmpDir/rawRds/poreChopped.stone");
+	my $fastplongFlag = 0; #adapter trimming of the long reads (SeqTech ONT or PB) is still to do
+	$fastplongFlag = 1 if ($MFopt{useFastplong} && $stagedReadsAnalysisFlag && is3rdGenSeqTech($map{$curSmpl}{SeqTech} || "") == 1
+		&& longReadTrimPending("$smplTmpDir/rawRds"));
 	#die "$assemblyFlag\t$seqCleanFlag\t$boolScndMappingOK\n";
 	my $referencePasses = $boolScndMappingOK ? 0 : scalar(@bwt2outD);
 	$referencePasses = 1 if $referencePasses && ($MFopt{mapModeTogether} || $MFopt{DoMapModeDecoy});
@@ -1587,7 +1588,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 		unfiltered_files => ($stagedReadsAnalysisFlag && (!$MFopt{useSDM} || ($boolAssemblyOK && !$calcContamination))) ? 1 : 0,
 	};
 	my $calcUnzip=0;
-	$calcUnzip=1 if ($calcDiamond || $porechopFlag || $seqCleanFlag  || $mapAssFlag || $mapSuppAssFlag || (!$MFopt{useUnmapped} && !$boolScndMappingOK) || $MFconfig{uploadRawRds} ne "" || $alignmentPolicy->{unfiltered_files});
+	$calcUnzip=1 if ($calcDiamond || $fastplongFlag || $seqCleanFlag || $mapAssFlag || $mapSuppAssFlag || (!$MFopt{useUnmapped} && !$boolScndMappingOK) || $MFconfig{uploadRawRds} ne "" || $alignmentPolicy->{unfiltered_files});
 	#print "chk1 $mapSuppAssFlag $calcSuppCoverage $eSuppCovAsssembly\n" ;
 
 	# Cleanup is destructive to read-cleaning stones, mapping indexes and staged
@@ -1691,7 +1692,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 #-----------------------------------------------------------------------------------------
 
 #unzipping & sorting of files into scratch dir..
-#also does either trimomatic or porechop..
+#also trims the adapters of long reads (fastplong, -useFastplong)
 #die "calcUnzip $calcUnzip\n" ;#if ($calcUnzip);
 #	my ($jdep,$cfp1ar,$cfp2ar,$cfpsar,$WT,$rawFiles, $mmpuNum, $libInfoRef, $inputRawSize) = 
 	#my %seqSet = (pa1 => \@pa1, pa2 => \@pa2, pas => \@pas, paX1 => \@paX1, paX2 => \@paX2, paXs => \@paXs, libInfo => \@libInfo, libInfoX => \@libInfoX,
@@ -1707,7 +1708,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	my ($jdep) =  #,$hrefSeqSet
 			seedUnzip2tmp($curDir,$curSmpl,$curUnzipDep,$nodeSpTmpD,
 			$smplTmpDir,$calcUnzip,$finalMapDir,
-			$porechopFlag,$inputRawFile,$alignmentPolicy);
+			$MFopt{useFastplong},$inputRawFile,$alignmentPolicy);
 	#my %seqSet = %{$hrefSeqSet};
 	#print "$seqSet{pa1}   $seqSet{seqTech}   $seqSet{seqTechX}\n";
 	# Only real job IDs may throttle later staging jobs; sentinels are not scheduler dependencies.
@@ -2710,7 +2711,7 @@ sub sampleCompletionRequestSignature {
 		DoNonPareil calcOrthoPlacement DoCalcD2s DoGenoSizeEst
 		DoDiamond reqDiaDB DoKraken DoRibofind doRiboAssembl checkRiboNonEmpty
 		DoMOTU2 DoMetaPhlan DoProtal protalIgnoreErrors DoTaxaTarget humanFilter
-		doReadMerge usePorechop
+		doReadMerge
 	);
 	my @configKeys = qw(
 		unpackZip uploadRawRds defaultContigSubs remove_reads_tmpDir
@@ -2720,6 +2721,9 @@ sub sampleCompletionRequestSignature {
 		my $key = $_;
 		($key => (defined($MFopt{$key}) ? $MFopt{$key} : ''))
 	} @optionKeys;
+	# -useFastplong was -usePorechop. The signature keeps the old name, so that the
+	# samples closed before the rename stay closed.
+	$requested{usePorechop} = defined($MFopt{useFastplong}) ? $MFopt{useFastplong} : '';
 	my %configuration = map {
 		my $key = $_;
 		($key => (defined($MFconfig{$key}) ? $MFconfig{$key} : ''))
@@ -3026,7 +3030,7 @@ sub sampleCompletionComponents {
 			'merged-read intermediates are transient; persistent consumer outputs are checked',
 		),
 		long_read_trimming => $transient->(
-			$readProcessingRequested && $MFopt{usePorechop},
+			$readProcessingRequested && $MFopt{useFastplong},
 			'adapter-trimmed long reads are transient scratch inputs',
 		),
 		raw_upload => $transient->(
@@ -7277,9 +7281,32 @@ sub valid_files{
 
 
 
+#-useFastplong: are the long reads staged in $rawDir still to be adapter-trimmed?
+#poreChopped.stone is the marker of runs before fastplong replaced Porechop: those reads are not trimmed again.
+sub longReadTrimPending{
+	my ($rawDir) = @_;
+	return (-e "$rawDir/adapterTrimmed.stone" || -e "$rawDir/poreChopped.stone") ? 0 : 1;
+}
+
+#Job-script lines trimming the adapters of one long-read FASTQ ($in, plain or gzip) with fastplong into the BGZF
+#file $out. fastplong detects the adapters in the file itself (not possible on stdin), trims them at both read
+#ends and splits reads with an adapter inside. -Q and -L turn off its quality/N and length filters: sdm filters
+#the reads afterwards. --stdout is uncompressed FASTQ and the log goes to stderr. The HTML report cannot be
+#turned off, only discarded; the JSON report is kept.
+sub fastplongTrimCmd{
+	my ($in,$out,$numCore,$jsonReport) = @_;
+	my $fastplongBin = getProgPaths("fastplong");
+	#rm first: $out can be a link to $in, left by a run that staged the reads without trimming
+	return "rm -f $out\n"
+		."$fastplongBin -i $in --stdout -Q -L -w $numCore -j $jsonReport -h /dev/null | ".bgzfCmd($numCore)." -c > $out\n";
+}
+
 sub seedUnzip2tmp{
-	my ($fastp,$curSmpl,$jDepe,$tmpPath,$finDest, 
-		$calcUnzp,$finalMapDir,$porechopFlag,$inputRawFile,$alignmentPolicy) = @_;
+	my ($fastp,$curSmpl,$jDepe,$tmpPath,$finDest,
+		$calcUnzp,$finalMapDir,$trimLongReads,$inputRawFile,$alignmentPolicy) = @_;
+	# $trimLongReads (-useFastplong) holds on every pass, not only while the trimming is still to do:
+	# the staged long reads are the trimmed files, and staging them again trims them again.
+	# It is turned off below for a sample that is not a long-read sample.
 	# Older callers conservatively retain extraction.
 	$alignmentPolicy ||= {unfiltered_files => 1};
 	# The map-resolved rddir is the authority for primary inputs. Do not let a
@@ -7330,6 +7357,8 @@ sub seedUnzip2tmp{
 	}
 	my $is3rdGen = is3rdGenSeqTech($seqTech);
 	my $is3rdGenX = is3rdGenSeqTech($seqTechX);
+	#only samples declared as long reads (SeqTech ONT or PB) are trimmed; an empty SeqTech (-1) is not
+	$trimLongReads = 0 unless ($trimLongReads && $is3rdGen == 1);
 	my $singleSeqTech = $map{$curSmpl}{SeqTechSingl} || $seqTech;
 	checkSeqTech($singleSeqTech,"MATAF4.pl::singleton reads");
 	
@@ -7457,13 +7486,13 @@ sub seedUnzip2tmp{
 	#set up stone to mark end of run
 	my $finishStone = "$finDest/rawRds/done.sto";
 	my $trimoStone = "";
-	my $porechStone = "";
-	if ($porechopFlag){
-		$porechStone = "$finDest/rawRds/poreChopped.stone";
+	my $fastplongStone = "";
+	if ($trimLongReads){
+		$fastplongStone = "$finDest/rawRds/adapterTrimmed.stone"; #see longReadTrimPending
 	}
-	if (!$porechopFlag ){
-		$MFconfig{filterFromSource} = 0;#too dangerous..
-	}
+	#Reads are always staged. Filtering from the source files (the default of filterFromSource) is too dangerous,
+	#and it used to stay on for samples to trim: their trimming job was then never submitted.
+	$MFconfig{filterFromSource} = 0;
 	
 	#report on what was found so far..
 	if ($map{$curSmpl}{inputFileSizeMB} > 0 || $map{$curSmpl}{inputXFileSizeMB} > 0){
@@ -7511,7 +7540,7 @@ sub seedUnzip2tmp{
 	$tmpPath.="/rawRds/";
 	my $unzipcmd = "";
 	#$unzipcmd .= "set -e\n"; #sleep $WT\n
-	$unzipcmd .= "rm -f $finishStone $trimoStone $porechStone\nmkdir -p $finDest/rawRds/;\n";
+	$unzipcmd .= "rm -f $finishStone $trimoStone $fastplongStone\nmkdir -p $finDest/rawRds/;\n";
 	my $unzipcmdTMP = "rm -r -f $tmpPath;\nmkdir -p $tmpPath;\n";
 	#make sure input is unzipped <- deprecated, in newer MF versions input is .gz
 	my $testf1 = "";my $testf2 = "";
@@ -7522,7 +7551,7 @@ sub seedUnzip2tmp{
 	# for the terminal cleanup.
 	my $stagedReadsMaterialized = 0;
 	$allowLinks = 1 if (@pa1 == 1);
-	$allowLinks = 1 if (@pa1 == 0 && @pas == 1 && !$porechopFlag);
+	$allowLinks = 1 if (@pa1 == 0 && @pas == 1 && !$trimLongReads);
 	my $illCLip = $himipeSeqAd;
 	if ($map{$curSmpl}{clip} ne ""){$illCLip = $map{$curSmpl}{clip};}
 	#die "Can't find illumina trimming file: $illCLip\n" if ($useTrimomatic && !-e $illCLip);
@@ -7574,9 +7603,8 @@ sub seedUnzip2tmp{
 		if ($MFconfig{filterFromSource}){
 			$lowEffort =1 if ($lowEffort != 0);
 			$pa1[$i] = $sourcePa1[$i]; $pa2[$i] = $sourcePa2[$i];
-		} elsif ($porechopFlag){
-#			$unzipcmd .= "$porechBin \n";
-			die "porechop is not implemented for read pairs!\n";
+		} elsif ($trimLongReads){
+			die "-useFastplong trims single-end long reads only, but the $seqTech sample $curSmpl has read pairs\n";
 		} elsif (0){#$useTrimomatic){
 			die "trimomatic no longer supported.. function is now implemented in sdm!\n";
 			#$pp = $fastp2 if ($libInfo[$i] eq $xtraRdsTech);
@@ -7609,23 +7637,18 @@ sub seedUnzip2tmp{
 	#$unzipcmd .= "chmod +w ".join(" ",@pa1)."\n" if (!$MFconfig{filterFromSource} && @pa1>0);
 	#$unzipcmd .= "chmod +w ".join(" ",@pa2)."\n" if (!$MFconfig{filterFromSource} && @pa2>0);
 	#die "$unzipcmd\n";
-	#for porechop this might be tons of files..
-	
+
 	for (my $i=0; $i<$primarySingleSourceCount; $i++){
 		#next if (scalar(@paBam));
-		my $porechopped = "$finDest/rawRds/$pas[$i]"; $porechopped .= ".gz" unless ($porechopped =~ m/\.gz$/);
-		#each file gets its own output, appended below: truncate every one, rawRds/ is no longer wiped on rerun
-		if (($porechopFlag && $is3rdGen) && !$allowLinks){$unzipcmd .=  "\nrm -f $porechopped\ntouch $porechopped\n\n";}
+		#every source file is trimmed into its own file, replaced on rerun (rawRds/ is no longer wiped then)
+		my $trimmedReads = "$finDest/rawRds/$pas[$i]"; $trimmedReads .= ".gz" unless ($trimmedReads =~ m/\.gz$/);
 		#print "$libInfo[$i] eq $xtraRdsTech\n";
 		#$pp = $fastp2 if ($libInfo[$i] eq $xtraRdsTech);
 		if ($MFconfig{filterFromSource}){
 			$pas[$i] = $sourcePas[$i];
-		} elsif ($porechopFlag && $is3rdGen){ #same condition as the $pas[$i] update below
-			#porechop is running really slow and instable, probably better to get fast5 and use modern basecaller, that will do this automatically..
-			my $porechBin = getProgPaths("porechop");
-			$unzipcmd .= "$porechBin -i $sourcePas[$i] -t $numCore  --adapter_threshold 90 | ".bgzfCmd($numCore)." -c >> $porechopped\n";
+		} elsif ($trimLongReads){ #same condition as the $pas[$i] update below
+			$unzipcmd .= fastplongTrimCmd($sourcePas[$i], $trimmedReads, $numCore, $logDir."fastplong.lib$i.json");
 			$stagedReadsMaterialized = 1;
-			if (@pa1 > 0 ){die "no paired end reads can be given together with porechopped long reads!\n";}
 		} else {
 			my ($tmpCmd,$newF,$LEloc) = complexGunzCpMv("",$sourcePas[$i],$tmpPath,$finDest."/rawRds/",$numCore,$allowLinks);
 			$unzipcmd .= $tmpCmd."\n";
@@ -7638,11 +7661,12 @@ sub seedUnzip2tmp{
 			}
 			$lowEffort = 1 if ($allowLinks &&  $lowEffort != 0);
 		}
-		if ($porechopFlag && $is3rdGen){
-			$unzipcmd .= "touch $porechStone\n" if ($porechopFlag);
-			$pas[$i] = ($porechopped);
+		if ($trimLongReads){
+			$pas[$i] = ($trimmedReads);
 		}
 	}
+	#written once every file is trimmed: a job that fails at a later file leaves no marker
+	$unzipcmd .= "touch $fastplongStone\n" if ($trimLongReads && $primarySingleSourceCount > 0);
 
 	# Supplementary reads have their own resolved source paths and destination.
 	# Keeping them separate prevents a support directory from being interpreted
@@ -7671,7 +7695,6 @@ sub seedUnzip2tmp{
 	#die "$lowEffort\n";
 
 	$unzipcmd .= "touch $finishStone\n";
-	#if ($useTrimomatic && !$porechopFlag){$unzipcmd .= "touch $trimoStone\n" ;}
 	my $jobN = "";
 	#die;
 	#die "unipss $unzipcmd\n";
@@ -12116,7 +12139,7 @@ sub setDefaultMFconfig{
 	#read preprocessing
 	$MFopt{unzipCores} = 3; 
 	$MFopt{trimAdapters} =1;
-	$MFopt{usePorechop} = 0;
+	$MFopt{useFastplong} = 0; #1: fastplong trims the adapters of long reads while they are staged
 	$MFopt{SDMlogQualvsLen} = 0; #sdm log of qual per read vs length (eg for PacBio qual checks..)
 	$MFopt{sdmCores} = 6; #sdm specific cores  #currently set to 1, sdm multi thread instability
 	$MFopt{sdmMem} = "15G"; #total mem for sdm job in Gb, default 15
@@ -12371,7 +12394,7 @@ sub getCmdLineOptions{
 
 	#preprocessing (cleaning reads etc)
 	#	"useTrimomatic=i" => \$useTrimomatic, #rm adapter seq from input reads
-		"usePorechop=i" => \$MFopt{usePorechop}, #adapter rm for Nanopore.. should actually be automatically with newer sdm (not implemented)
+		"useFastplong|usePorechop=i" => \$MFopt{useFastplong}, #fastplong trims the adapters of long reads (ONT, PacBio) before sdm; -usePorechop is the former name (Porechop was replaced)
 		"inputFQregex1=s" => \$MFconfig{rawFileSrchStr1}, #regex for detecting read pair 1 in input fastq files
 		"inputFQregex2=s" => \$MFconfig{rawFileSrchStr2}, #regex for detecting read pair 2 in input fastq files
 		"inputFQregexSingle=s" => \$MFconfig{rawFileSrchStrSingl}, #regex for detecting single end reads in input fastq files

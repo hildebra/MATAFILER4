@@ -77,7 +77,7 @@ MATAFILER4 uses three primary phases to analyse metagenomes:
 
 # preprocessing (cleaning reads etc/input FQ related)
 	-useTrimomatic [0|1]			remove adapter seq from input reads (default: 0 as sdm does this)
-	-usePorechop [0|1]			adapter removal for Nanopore, should be automatic activated
+	-useFastplong [0|1]			1: fastplong trims the adapters of long reads (ONT, PacBio) before sdm (default: 0); former name: -usePorechop
 	-splitFastaInput [0|1]			split fasta input
 	-mergeReads [0|1] 			merge reads
 	-ProbRdFilter [???]				sdm probabilistic filter ???
