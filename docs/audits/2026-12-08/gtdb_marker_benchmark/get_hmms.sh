@@ -1,6 +1,6 @@
 #!/bin/bash
 # Downloads the Pfam 33.1 and TIGRFAMs 15.0 libraries (the releases of GTDB's marker HMMs),
-# Pfam 33.1's Pfam-A.hmm.dat (clans and nesting, read by gtdbMarkerHMMs.pl from MATAF4 4.8.0)
+# Pfam 33.1's Pfam-A.hmm.dat (clans and nesting, read by gtdbMarkerHMMs.pl from MATAF4 4.2.25)
 # and the Pfam 33.1 clan table (read by compete.pl) into $1/libs.
 set -euo pipefail
 B=${1:?bench dir}

@@ -182,7 +182,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 
 | Aliases | Type | Default | Status | Description |
 |---|---:|---|---|---|
-| `-mapper` | integer | `-1` | stable | 1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads; bowtie2 short before 4.3.0), -2=same as -1 (strobealign short before 4.3.1; use 5 for strobealign). bowtie2, bwa and minibwa map against an index built next to the FASTA (minibwa: `<FASTA>.l2b`, `<FASTA>.mbw`; FASTAs above 800 MB are indexed in minibwa's low-memory mode) |
+| `-mapper` | integer | `-1` | stable | 1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads; bowtie2 short before 4.2.12), -2=same as -1 (strobealign short before 4.2.13; use 5 for strobealign). bowtie2, bwa and minibwa map against an index built next to the FASTA (minibwa: `<FASTA>.l2b`, `<FASTA>.mbw`; FASTAs above 800 MB are indexed in minibwa's low-memory mode) |
 | `-mapUnmapped` | integer | `0` | stable | Pass reads left unmapped by one reference to the next mapping. |
 | `-mappingCoverage` | integer | `1` | stable | Calculate per-contig and per-gene coverage for reference mappings. |
 | `-mappingMem` | integer | `-1` | stable | total mem for minimap2/bwa/bowtie2/strobealign/minibwa in GB; -1: 35 for minimap2 and strobealign, 20 otherwise |

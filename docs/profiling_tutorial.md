@@ -42,7 +42,7 @@ The installed versions are:
 | sylph, with sylph-tax | 1.1.0 and 1.9.2 (checked 8 December 2026) | `MF4` | GTDB R232 species representatives, `gtdb-r232-c200-dbv2.syl2db` |
 | Protal | 0.6.0a (MATAFILER needs 0.7.8 or later, see [configuration](configuration.md#protal-database)) | `MF4` | A compatible Protal full or mini database |
 
-MetaPhlAn 4.3 (since MATAF4 4.4.0) and mOTUs 4.1.0 were the current upstream
+MetaPhlAn 4.3 (since MATAF4 4.2.21) and mOTUs 4.1.0 were the current upstream
 releases on 8 December 2026. See the [MetaPhlAn releases](https://github.com/biobakery/MetaPhlAn/releases)
 and [mOTUs releases](https://github.com/motu-tool/mOTUs/releases) when updating
 the pins later.

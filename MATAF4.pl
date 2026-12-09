@@ -292,44 +292,46 @@ sub createConsSNPandSVs;
 #       starting each tool with --version (CheckM2 alone took minutes).
 #4.2.11: 02.12.26: an empty last member of an assembly group no longer starts the co-assembly before the
 #       other members registered their reads (MEGAHIT "No read inputs" stopped MATAFILER); all-empty groups close.
-#4.3.0: 03.12.26: minibwa is -mapper 6 and the default short-read mapper of -mapper -1 (was bowtie2), for
+#4.2.12: 03.12.26: minibwa is -mapper 6 and the default short-read mapper of -mapper -1 (was bowtie2), for
 #       assemblies and reference genomes; long reads stay with minimap2. Index: <FASTA>.l2b/.mbw.
-#4.3.1: 03.12.26: -mapper -2 also maps short reads with minibwa (was strobealign); use -mapper 5 for strobealign.
+#4.2.13: 03.12.26: -mapper -2 also maps short reads with minibwa (was strobealign); use -mapper 5 for strobealign.
 #       MF4 pins strobealign 0.17.0 (last C++ release; the Rust 0.18+ releases were slow on the HPC).
-#4.3.2: 03.12.26: installer.sh updates existing environments in place (micromamba install -f) also when their
+#4.2.14: 03.12.26: installer.sh updates existing environments in place (micromamba install -f) also when their
 #       .yml changed, instead of removing and recreating them; --clean still recreates all of them.
-#4.3.3: 05.12.26: loopTillComplete stops the final verification when every job of a pass was already submitted
+#4.2.15: 05.12.26: loopTillComplete stops the final verification when every job of a pass was already submitted
 #       -loopTillCompleteMaxAttempts times (default 3) in it; it resubmitted the same failing jobs forever.
 #       split_fasta4metaMDBG.pl no longer fails when it stops early in a gzipped length template.
 #       SCGBinner without single-copy marker contigs publishes an empty bin assignment instead of failing.
-#4.3.4: 05.12.26: too-small samples are no longer reopened on every pass: the input sizes stored in the
+#4.2.16: 05.12.26: too-small samples are no longer reopened on every pass: the input sizes stored in the
 #       completion sentinel lost digits in its JSON, and the exact comparison saw them as changed.
-#4.3.5: 06.12.26: mappings made against another assembly (a rebuilt one with the same contig prefix) are
+#4.2.17: 06.12.26: mappings made against another assembly (a rebuilt one with the same contig prefix) are
 #       remapped for every assembler: the controller compares the BAM/CRAM header with the assembly
 #       instead of trusting the size/mtime stamp, which only hybrid runs checked.
-#4.3.6: 07.12.26: the final message says whether metagStats.txt was written; if not, it names the samples
+#4.2.18: 07.12.26: the final message says whether metagStats.txt was written; if not, it names the samples
 #       that are not closed and why. -forceWriteStats 1 writes the table for the closed samples.
-#4.3.7: 07.12.26: an empty last member of an assembly group submits the group's binning; the other
+#4.2.19: 07.12.26: an empty last member of an assembly group submits the group's binning; the other
 #       members waited for that binning forever, without any job.
-#4.3.8: 07.12.26: -rmSmplLocks removes only locks from before the run; it removed this run's own locks on
+#4.2.20: 07.12.26: -rmSmplLocks removes only locks from before the run; it removed this run's own locks on
 #       every loop pass, so the next pass submitted still running jobs again (7 copies of one binning).
-#4.4.0: 08.12.26: GTDB marker genes come from secScripts/assemblies/gtdbMarkers.pl (Perl, hmmsearch per
+#4.2.21: 08.12.26: GTDB marker genes come from secScripts/assemblies/gtdbMarkers.pl (Perl, hmmsearch per
 #       marker HMM of the installed GTDB release) instead of extract_gtdb_mg.py, which crashed on large
 #       assemblies; tables of the old script are extracted again. Empty marker tables are complete (stones),
 #       ContigStats runs without read mapping, zero-gene assemblies pass gene prediction, and members of an
 #       assembly group take turns on its shared ContigStats/ (audit 2026-12-08).
-#4.5.0: 08.12.26: tools update. -useFastplong (was -usePorechop) trims long-read adapters with fastplong;
+#4.2.22: 08.12.26: tools update. -useFastplong (was -usePorechop) trims long-read adapters with fastplong;
 #       -profileSylph 1 (sylph, GTDB R232); -SNPcaller CL3 (Clair3), -SVcaller 2 (Sniffles2 for long reads);
 #       the ortholog placement uses EPA-ng (RAxML 8 removed); Kraken 1 is removed: -filterHostRds 2 and
 #       -predictEukGenes stop the run. MetaPhlAn 4.3, SemiBin2 2.6.2, MEGAHIT r20261126 in the installer.
-#4.6.0: 08.12.26: the installer installs the functional databases (helpers/install/funcDBs.pl); -DiaDBs ACL
+#4.2.23: 08.12.26: the installer installs the functional databases (helpers/install/funcDBs.pl); -DiaDBs ACL
 #       reads mobileOG-db (was ACLAME), -DiaDBs CZy dbCAN's CAZyDB.fa and its substrate table (was Cazys_2019).
-#4.7.0: 08.12.26: map lines #inputFQregex1, #inputFQregex2 and #inputFQregexSingle set the read-file patterns
+#4.2.24: 08.12.26: map lines #inputFQregex1, #inputFQregex2 and #inputFQregexSingle set the read-file patterns
 #       of the rows after them (beat -inputFQregex1/2/Single), with the same meaning as in protal 2.6.66.
-#4.8.0: 08.12.26: GTDB marker genes (ContigStats G) compete as in GTDB-Tk: TIGRFAM top hit among all TIGRFAMs,
+#4.2.25: 08.12.26: GTDB marker genes (ContigStats G) compete as in GTDB-Tk: TIGRFAM top hit among all TIGRFAMs,
 #       Pfam clan overlaps (gtdbMarkers.pl extractor version 2; GTDBmarkerHMMs/competition/ needed).
-#4.8.1: 09.12.26: without -mapperFilterIll, bowtie2 (-mapper 1) mappings are filtered at MAPQ 10 (was 20;
+#4.2.26: 09.12.26: without -mapperFilterIll, bowtie2 (-mapper 1) mappings are filtered at MAPQ 10 (was 20;
 #       other mappers stay at 20): bowtie2 gives unique alignments with a few mismatches a MAPQ below 20.
+#       09.12.26: 4.2.12 to 4.2.26 were first released as 4.3.0 to 4.8.1 (4.3.x patch numbers kept their
+#       order; 4.4.0-4.8.0 became 4.2.21-4.2.25, 4.8.1 became 4.2.26); none was a major version change.
 #4.2.27: 09.12.26: consensus SNP calls take back alignments the mapping filter discarded (-SNPreadmitFilter,
 #       default up to 10% edits; CRAM short reads) and write their own depth file (allSNP.<caller>.depth.gz);
 #       mpileup keeps MAPQ >= 20, Q13 and reads with a filtered mate (was MAPQ 30, Q30); positions without
@@ -12362,7 +12364,7 @@ sub setDefaultMFconfig{
 	$MFopt{scaffoldMinSize} = 500; #all scaffolds/contigs below this will be dropped
 
 	#mapping related options
-	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa, -1/-2=auto (minibwa short, minimap2 long reads; before 4.3.0 -1 used bowtie2 short, before 4.3.1 -2 strobealign short); 4 (kma) removed in 4.47
+	$MFopt{MapperProg} = -1;#1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa, -1/-2=auto (minibwa short, minimap2 long reads; before 4.2.12 -1 used bowtie2 short, before 4.2.13 -2 strobealign short); 4 (kma) removed in 4.47
 	$MFopt{map2Assembly} = 1; $MFopt{mapSortMemGb} = -1; #in Gb
 	$MFopt{SaveUnalignedReads} =0; $MFopt{useUnmapped} = 0;
 	$MFopt{mapSupport2Assembly} = 1;
@@ -12649,7 +12651,7 @@ sub getCmdLineOptions{
 		"genePredGZenforce=i" => \$MFopt{genePredGZenforce},
 		"rewriteGenePred=i"   => \$MFopt{rewriteGenePred},
 	#mapping
-		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads), -2=same as -1 (was strobealign short before 4.3.1)
+		"mapper=i" => \$MFopt{MapperProg}, ##1=bowtie2, 2=bwa, 3=minimap2, 5=strobealign, 6=minibwa -1=auto (minibwa short, minimap2 long reads), -2=same as -1 (was strobealign short before 4.2.13)
 		"mapUnmapped=i" => \$MFopt{useUnmapped},
 		"mappingCoverage=i" => \$MFopt{mapModeCovDo},
 		"mappingMem=i" => \$MFopt{MapperMemory}, #total mem for minimap2/bwa/bowtie2/strobealign/minibwa in GB

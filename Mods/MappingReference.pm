@@ -206,7 +206,7 @@ sub mapping_reference_state {
 	return { ok => 1, checked => 'stamp' } if $stampCurrent && $record->{verified};
 
 	# Without a dictionary only the stamp can speak, and only where it is
-	# required (the rule before 4.3.5); elsewhere the mapping is kept.
+	# required (the rule before 4.2.17); elsewhere the mapping is kept.
 	my $stampOnly = sub {
 		my ($warning) = @_;
 		my %state;

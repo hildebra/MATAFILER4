@@ -1,7 +1,7 @@
 # Hold-out benchmark of the GTDB marker gene extractor (`gtdbMarkers.pl`)
 
 Date: 2026-12-08. Tested: `secScripts/assemblies/gtdbMarkers.pl`, extractor version 1 as
-released in MATAF4 4.4.0 (unchanged up to 4.7.0), and extractor version 2 (MATAF4 4.8.0). Version 2
+released in MATAF4 4.2.21 (unchanged up to 4.2.24), and extractor version 2 (MATAF4 4.2.25). Version 2
 adds GTDB-Tk's competition against the other TIGRFAM and Pfam families, which the first round of
 this benchmark recommended. Harness, inputs list and result tables: `gtdb_marker_benchmark/`
 (`results/*_v2.tsv`: version 2; without suffix: version 1).
@@ -13,9 +13,9 @@ finds GTDB's own marker gene calls with these scores (95% bootstrap intervals ov
 
 | Extractor, scenario | Recall | Precision | F1 |
 |---|---|---|---|
-| **Version 2** (MATAF4 4.8.0), whole genomes (Prodigal single mode) | 0.9999 (0.9998-1.0000) | 0.9993 (0.9989-0.9996) | **0.9996** (0.9994-0.9997) |
+| **Version 2** (MATAF4 4.2.25), whole genomes (Prodigal single mode) | 0.9999 (0.9998-1.0000) | 0.9993 (0.9989-0.9996) | **0.9996** (0.9994-0.9997) |
 | **Version 2**, assembly-like fragments (contigs of about 5.5 kb, Prodigal `-p meta`, as in MATAFILER4) | 0.9781 (0.9766-0.9796) | 0.9963 (0.9955-0.9969) | **0.9871** (0.9862-0.9880) |
-| Version 1 (MATAF4 4.4.0-4.7.0), whole genomes | 0.9999 (0.9999-1.0000) | 0.9912 (0.9904-0.9920) | 0.9955 (0.9952-0.9959) |
+| Version 1 (MATAF4 4.2.21-4.2.24), whole genomes | 0.9999 (0.9999-1.0000) | 0.9912 (0.9904-0.9920) | 0.9955 (0.9952-0.9959) |
 | Version 1, assembly-like fragments | 0.9782 (0.9766-0.9796) | 0.9893 (0.9883-0.9902) | 0.9837 (0.9828-0.9846) |
 
 - **Recall** is complete on whole genomes: version 1 finds 51,943 of the 51,946 GTDB marker
@@ -219,7 +219,7 @@ TIGR01063 (gyrA) 0.86.
 - Version 1 had essentially complete recall and 99.1% precision. Its false positives were
   extra paralog copies in otherwise single-copy markers, so they mostly affected multi-copy
   handling downstream.
-- Version 2 (MATAF4 4.8.0) adds GTDB-Tk's competition as a second pass. Only the proteins that
+- Version 2 (MATAF4 4.2.25) adds GTDB-Tk's competition as a second pass. Only the proteins that
   hit a marker are searched against all TIGRFAMs and the Pfam marker clans. A TIGRFAM marker is
   kept only if it is the protein's top TIGRFAM hit, and a Pfam marker only if a domain survives
   clan competition. It adds no fitted parameter. It brings whole-genome precision to 99.93% and
@@ -244,8 +244,8 @@ LOCK=<optional flock file> bash docs/audits/2026-12-08/gtdb_marker_benchmark/run
 
 The GTDB release dir needs the bac120/ar53 metadata and `genomic_files_all/*_marker_genes_all_*.tar.gz`.
 Local strains are optional: `STRAINS=<strains.tsv> STRAIN_DIR=<dir>`. `run_all.sh` measures the
-extractor of the checkout it lives in (version 2 from MATAF4 4.8.0). The competition variant
-on version 1 tables needs a 4.7.0 checkout and `V1_VARIANT=1`.
+extractor of the checkout it lives in (version 2 from MATAF4 4.2.25). The competition variant
+on version 1 tables needs a 4.2.24 checkout and `V1_VARIANT=1`.
 
 To score another extractor version on the proteins of an existing work dir:
 

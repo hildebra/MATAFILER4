@@ -169,7 +169,7 @@ export PERL5LIB="$PERL5LIB:/path/to/MATAFILER4/"
 | `MF4genomeface` | Optional, only with `--with-genomeface`: GenomeFace (GPU); uses an external NERSC package channel |
 
 An existing environment is updated in place with `micromamba install -f <definition>`, also
-when its `.yml` changed (since MATAF4 4.3.2; earlier installers removed and recreated it, which
+when its `.yml` changed (since MATAF4 4.2.14; earlier installers removed and recreated it, which
 downloaded and solved the whole environment again). Packages the `.yml` adds or whose pins it
 changes are installed; packages you added by hand are kept. An in-place update never removes
 packages a definition dropped: `--clean` recreates all environments from scratch. The
@@ -228,7 +228,7 @@ micromamba run -n MF4 yoke --version
 yoke's module scores run `rtk module`; `MGS.pl` points that at MATAFILER's own
 `bin/rtk2`, so no separate rtk is needed.
 
-MEGAHIT in `MF4` is built from source (since MATAF4 4.4.0). Bioconda has only
+MEGAHIT in `MF4` is built from source (since MATAF4 4.2.21). Bioconda has only
 MEGAHIT 1.2.9; the upstream release `r20261126` has no conda package and no
 binary. It fixes, among other things, single-end reads being mapped once per
 thread in local assembly

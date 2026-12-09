@@ -14,7 +14,7 @@ Findings 2, 3, 4 and 7 were reproduced with `probe.pl` (in this folder). It runs
 
 ## Status
 
-Findings 1-5 are fixed in MATAF4 4.4.0 (`doc/changelog.md`); 6 and 7 are open.
+Findings 1-5 are fixed in MATAF4 4.2.21 (`doc/changelog.md`); 6 and 7 are open.
 
 1. `extract_gtdb_mg.py` is replaced by `secScripts/assemblies/gtdbMarkers.pl` (Perl, one `hmmsearch --tblout` per marker HMM of the installed GTDB release). Tables made by the old script are extracted again on the next run.
 2. Marker tables have stones (`FMG/FMG.sto`, `GTDBmg/marker_genes.sto`); an empty table with its stone is complete for worker and controller.
@@ -22,7 +22,7 @@ Findings 1-5 are fixed in MATAF4 4.4.0 (`doc/changelog.md`); 6 and 7 are open.
 4. `{ grep -v '#' || true; }` in the gene prediction job.
 5. The assembly-level parts of `separateContigs.pl` run under an exclusive lock, `ContigStats/assemblyParts.lock` (the flock alternative above), so jobs of group members take turns and skip what is done.
 
-`probe.pl` shows the behaviour before 4.4.0; `t/gtdb_markers.t` and `t/contig_stats_markers.t` test the fixes.
+`probe.pl` shows the behaviour before 4.2.21; `t/gtdb_markers.t` and `t/contig_stats_markers.t` test the fixes.
 
 ## Findings
 
@@ -61,7 +61,7 @@ If fetchMG finds none of its markers, `FMG_rwk.pl` writes an empty `FMGids.txt`.
 - The worker skips both steps when the file exists (`separateContigs.pl:160` and `:180` use `-e`).
 - The controller requires both files to be non-empty (`contigStatsOutputsComplete`, `MATAF4.pl:6078-6079`, via `fileGZs`). So does the cleanup check (`nonempty_any`, `MATAF4.pl:2878-2881`).
 
-The probe shows the two disagreeing: the worker exits 0 with "already exists" for both files, while `contigStatsOutputsComplete(FG)` returns 0. As a result, ContigStats is resubmitted on every pass, does nothing, and exits successfully. The sample never completes and `-loopTillComplete` does not converge. The 4.3.3 guard against jobs that keep failing does not catch this, because the job does not fail.
+The probe shows the two disagreeing: the worker exits 0 with "already exists" for both files, while `contigStatsOutputsComplete(FG)` returns 0. As a result, ContigStats is resubmitted on every pass, does nothing, and exits successfully. The sample never completes and `-loopTillComplete` does not converge. The 4.2.15 guard against jobs that keep failing does not catch this, because the job does not fail.
 
 Samples affected: blanks, negative controls, and host-dominated or low-biomass samples with small assemblies.
 

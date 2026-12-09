@@ -79,15 +79,15 @@ You can also delete **all** jobs where the dependency failed, saving you a lot o
 
 #### Recursion error while running contig stats
 
-**Problem:** Before MATAFILER4 4.4.0, ContigStats of large assemblies failed with `RecursionError: maximum recursion depth exceeded in comparison`, raised by `extract_gtdb_mg.py`.
+**Problem:** Before MATAFILER4 4.2.21, ContigStats of large assemblies failed with `RecursionError: maximum recursion depth exceeded in comparison`, raised by `extract_gtdb_mg.py`.
 
-**Solution:** Update MATAFILER4 and rerun the installer. Since 4.4.0, `secScripts/assemblies/gtdbMarkers.pl` (Perl, part of MATAFILER4) extracts the GTDB marker genes instead, and the next run extracts them again for every assembly whose table was made by `extract_gtdb_mg.py`. A `gits/XGTDB/` checkout edited as this FAQ once advised no longer stops the installer; it can be deleted.
+**Solution:** Update MATAFILER4 and rerun the installer. Since 4.2.21, `secScripts/assemblies/gtdbMarkers.pl` (Perl, part of MATAFILER4) extracts the GTDB marker genes instead, and the next run extracts them again for every assembly whose table was made by `extract_gtdb_mg.py`. A `gits/XGTDB/` checkout edited as this FAQ once advised no longer stops the installer; it can be deleted.
 
 #### "GTDB marker genes (ContigStats G) need the GTDB marker HMMs"
 
 **Problem:** `MATAF4.pl` stops at start with this message.
 
-**Solution:** Run `perl $MF4DIR/helpers/install/gtdbMarkerHMMs.pl`. It writes the folder of config key `GTDBmarkerHMMs`: the marker models and the TIGRFAM/Pfam libraries they compete against. Since 4.8.0 this folder is needed even when the GTDB-Tk data (`GTDBtk_DB`) holds the marker models, because the competition libraries always come from it. When GTDB-Tk data is installed, the script builds the folder from the GTDB-Tk libraries without downloading. See [Configuration](configuration.md#gtdb-marker-hmms).
+**Solution:** Run `perl $MF4DIR/helpers/install/gtdbMarkerHMMs.pl`. It writes the folder of config key `GTDBmarkerHMMs`: the marker models and the TIGRFAM/Pfam libraries they compete against. Since 4.2.25 this folder is needed even when the GTDB-Tk data (`GTDBtk_DB`) holds the marker models, because the competition libraries always come from it. When GTDB-Tk data is installed, the script builds the folder from the GTDB-Tk libraries without downloading. See [Configuration](configuration.md#gtdb-marker-hmms).
 
 #### Unusually high quality values
 

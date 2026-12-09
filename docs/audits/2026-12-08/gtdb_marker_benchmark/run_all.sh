@@ -53,7 +53,7 @@ for x in genome frag; do
 done
 perl "$S/fp_margin.pl" "$B" genome > "$B/score/fp_margin_genome.txt"
 # The competition variant applies GTDB-Tk's competition to the tables of extractor version 1
-# (MATAF4 <= 4.7.0, which had none; version 2 competes itself): V1_VARIANT=1 with such a checkout.
+# (MATAF4 <= 4.2.24, which had none; version 2 competes itself): V1_VARIANT=1 with such a checkout.
 if [ -n "${V1_VARIANT:-}" ]; then
   locked perl "$S/compete.pl" -bench "$B" -scenarios genome -hmmsearch "$BIN/hmmsearch" -cpu "${JOBS:-6}"
   perl "$S/score.pl" -bench "$B" -repo "$R" -scenarios genome -table GTDBmg_compete -tag _compete

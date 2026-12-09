@@ -169,7 +169,7 @@ as the same. The stone also records how many proteins competed (`competition_pro
 how many marker assignments the competition removed (`competition_removed`). A table is
 extracted again on the next run if it has no stone (it was made by the former
 `extract_gtdb_mg.py`), another extractor version or other models. The sample is reopened for
-that, and only its ContigStats `G` step runs again. Extractor version 2 (MATAF4 4.8.0) added
+that, and only its ContigStats `G` step runs again. Extractor version 2 (MATAF4 4.2.25) added
 the competition, so tables from earlier versions are extracted again once.
 
 The exact `config_DB` keys required for RiboFind, functional profiling,

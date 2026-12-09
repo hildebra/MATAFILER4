@@ -24,7 +24,7 @@ sub decideMapper($ $){
 	if ($MapperProg < 0 ) {
 		if ($readTec eq "PB" || $readTec eq "ONT"){  #default to minimap2 for 3rd gen seq
 			$MapperProg = 3;
-		} elsif ($MapperProg == -1 || $MapperProg == -2){ #otherwise minibwa (-2 was strobealign before MATAF4 4.3.1)
+		} elsif ($MapperProg == -1 || $MapperProg == -2){ #otherwise minibwa (-2 was strobealign before MATAF4 4.2.13)
 			$MapperProg = 6 ;
 		}
 	}
