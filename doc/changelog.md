@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-09 — the programs in `bin/` are executable in git
+
+- **Problem:** git stored all files in `bin/` with mode 644, since they were added. A Linux clone could not run the bundled programs (`sdm`, `LCA`, `rtk2`, `rdCover`, `MSAfix`, `vcf2fna`, `clusterMAGs`, `cc.bin`, `fna2faa`, fetchMG and its `hmmsearch`, `cdbfasta`, `cdbyank`) until someone ran `chmod +x` by hand, and the unit tests that need them were skipped. The installer does not set the bit.
+- **Fix:** the 12 Linux binaries and 3 Perl scripts (`distv9.pl`, `fetchMG.pl`, `fetchMG2.pl`) in `bin/` are stored with mode 755; a `git pull` makes them executable. No code changed.
+- **Existing clones:** where `bin/` was made executable by hand, `git pull` stops with "Your local changes ... would be overwritten by merge"; `git checkout -- bin` first, then pull (`docs/install.md`, *Updating MATAFILER4*).
+- Tests: new `t/bin_modes.t` (every ELF binary or `#!` script in `bin/` has mode 100755 in git; skipped outside a git checkout).
+
 ## 2026-12-09 — MATAF4 4.2.27, strain_within 1.70: consensus SNP calls take back discarded alignments; uncovered positions are N
 
 - **Problem:** a benchmark of the consensus genotypes (48 simulated *S. epidermidis* samples: 11 strains 0.3-2.6% from the assembly at 1-40x read depth, pure, in 2-strain mixtures and in two 11-strain tree sets; scored against the true genomes, with the consensus genes as `strain_within.pl` rebuilds them and FastTree trees) found four causes of error:

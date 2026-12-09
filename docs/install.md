@@ -467,6 +467,13 @@ bash helpers/install/installer.sh
 
 This is expected usage. Existing environments are updated in place, so only new or changed packages are downloaded.
 
+If `git pull` stops with `Your local changes to the following files would be overwritten by merge` and lists programs in `bin/` (`bin/sdm`, `bin/LCA`, ...), these were made executable by hand. Before 2026-12-09, git stored them without the executable bit, and the update changes it. Reset them and pull again:
+
+```bash
+git checkout -- bin
+git pull
+```
+
 When updating from MATAFILER4 4.1 or earlier, run the installer once with `--clean` instead (see [Clean installation](#clean-installation)). It removes `MF4binners`, `MF4motus`, `MF4_R` and any MG-TK environments, rebuilds the remaining environments, and clears the package cache of what they no longer use:
 
 ```bash
