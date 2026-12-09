@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.8.0` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.8.1` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.74` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.60` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.69` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -189,8 +189,8 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-mapSortMem` | integer | `-1` | stable | total mem for samtools sort in GB |
 | `-rmDuplicates` | integer | `1` | stable | Remove duplicate alignments before coverage calculation. |
 | `-mappingCores` | integer | `8` | stable | CPU cores requested for each mapping job. |
-| `-mapperFilterIll` | string | `"0.05 0.75 20 3"` | stable | max NM edit rate, min query coverage, min mapping quality, min clip at both ends (0 disables clipping) |
-| `-mapperFilterHybridIll` | string | `"0.03 0.90 40 5"` | advanced | as -mapperFilterIll, but for coverage of hybrid preassemblies (stricter) |
+| `-mapperFilterIll` | string | `"0.05 0.75 20 3"`; bowtie2: `"0.05 0.75 10 3"` | stable | max NM edit rate, min query coverage, min mapping quality, min clip at both ends (0 disables clipping). Without this option, bowtie2 (`-mapper 1`) gets MAPQ 10, as it gives unique alignments with a few mismatches a MAPQ below 20: MAPQ 20 discarded about 7% of correctly placed reads, MAPQ 10 about 3%, with nearly the same precision (minibwa at MAPQ 20: about 2%). A given value applies to every mapper. |
+| `-mapperFilterHybridIll` | string | `"0.03 0.90 40 5"` | advanced | as -mapperFilterIll, but for coverage of hybrid preassemblies (stricter). With bowtie2 (`-mapper 1`), MAPQ 40 discards about 20% of correctly placed reads (minibwa: about 3%). |
 | `-hybridMinMapQ` | integer | `40` | advanced | Minimum mapping quality passed to `samtools depth` for hybrid-preassembly coverage. |
 | `-hybridMinBaseQ` | integer | `20` | advanced | Minimum base quality passed to `samtools depth` for hybrid-preassembly coverage. |
 | `-breakpointDepth` | float | `0.10` | advanced | Relative coverage threshold used to identify low-depth assembly breakpoints for hybrid read simulation. |
@@ -201,7 +201,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-breakpointMaxFlankFraction` | float | `0.10` | advanced | Maximum low-depth fraction allowed within breakpoint flanks. |
 | `-hybridSyntheticMaxDepth` | float | `20` | advanced | Cap on synthetic read depth generated from each hybrid-preassembly package. |
 | `-mapperFilterPB` | string | `"0.05 0.5 30 0"` | stable | PacBio alignment filter: maximum edit rate, minimum query coverage, mapping quality and clipping. |
-| `-mapperFilterONT` | string | `"0.15 0.5 10 0"` | stable | Nanopore alignment filter: maximum edit rate, minimum query coverage, mapping quality and clipping. |
+| `-mapperFilterONT` | string | `"0.15 0.5 10 0"` | stable | Nanopore alignment filter: maximum edit rate, minimum query coverage, mapping quality and clipping. The edit-rate limit 0.15 suits reads of about 95% identity or better: about 98% of correctly placed reads pass. Of reads of about 87% identity (older chemistries and basecallers), it discards about 11%; `"0.20 0.5 10 0"` keeps 98% of them, but also lets through more reads of related genomes that are missing from the reference. |
 | `-mapSaveCRAM` | integer | `1` | stable | Retain assembly back-mapping alignments as CRAM files. |
 | `-retainAllCRAM` | integer | `1` | stable | 1: the assembly CRAM also holds every aligned read that MATAFILER discards, flagged 0x200 (failed the mapper filter) or 0x400 (duplicate). All MATAFILER steps ignore flagged reads; `samtools view -F 0x600` gives the reads MATAFILER uses. 0: original CRAM content. |
 

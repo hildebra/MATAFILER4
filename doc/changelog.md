@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09 — MATAF4 4.8.1: bowtie2 mappings are filtered at MAPQ 10
+
+- **Problem:** the Illumina alignment filter (`-mapperFilterIll`, `bamFilter.pl`) required MAPQ 20 with every mapper. bowtie2 gives unique alignments with a few mismatches a MAPQ below 20, so with `-mapper 1` the filter discarded many correctly placed reads. A local benchmark of `bamFilter.pl` (simulated reads of two communities of 32 genomes with close relatives, every genome in the reference) measured 92.5% of the correctly placed bowtie2 alignments kept at MAPQ 20, 97.1% at MAPQ 10, and 0.02 vs 0.04 alignments on a wrong genome per 10,000 kept (unfiltered: 34). minibwa, the default mapper, keeps 97.9% at MAPQ 20.
+- **Fix:** `-mapperFilterIll` is unset by default; `alignPostTreat` then uses `"0.05 0.75 10 3"` for bowtie2 and `"0.05 0.75 20 3"` for the other short-read mappers. A given `-mapperFilterIll` applies to every mapper, as before. `-mapperFilterHybridIll`, `-mapperFilterPB` and `-mapperFilterONT` are unchanged (hybrid-preassembly coverage also passes `-hybridMinMapQ 40` to `samtools depth`).
+- **Existing runs:** finished mappings are not redone; new bowtie2 mappings use MAPQ 10.
+- Docs: `docs/flag_reference.md` (`-mapperFilterIll` default and description; bowtie2 notes for `-mapperFilterHybridIll`, the read-identity note for `-mapperFilterONT`), `README.md`.
+- Tests: new `t/bamfilter_mapper_default.t` takes the defaults from `setDefaultMFconfig`, writes the filter step with `alignPostTreat` and runs `bamFilter.pl` with its arguments: bowtie2 gets MAPQ 10 and keeps a MAPQ 15 alignment, minibwa, bwa and strobealign MAPQ 20 (minibwa drops it), a given `-mapperFilterIll` applies to bowtie2 and minibwa, and hybrid coverage, ONT and PacBio keep their own sets. `t/real_mappers.t` maps with the default (unset) filter.
+
 ## 2026-12-08 — MATAF4 4.8.0: GTDB marker genes compete as in GTDB-Tk (extractor version 2)
 
 - **Problem:** `secScripts/assemblies/gtdbMarkers.pl` searched only the 168 bac120/ar53 marker HMMs, so a protein was assigned to a marker whenever it passed the marker's cutoff, also when another family describes it better. A hold-out benchmark against GTDB r226's own marker calls (`docs/audits/2026-12-08/gtdb_marker_benchmark.md`, 550 genomes of all 204 phyla) found recall 0.9999 but 462 false positives on whole genomes (precision 0.9912). Almost all were paralogs just above the cutoff: HslU called ClpX, HolB called DnaX, Mpl called MurC, ParE called GyrB, RsmB called NusB. GTDB-Tk removes these, because its marker step lets every protein compete against all TIGRFAM families and resolves Pfam clan overlaps.

@@ -328,7 +328,9 @@ sub createConsSNPandSVs;
 #       of the rows after them (beat -inputFQregex1/2/Single), with the same meaning as in protal 2.6.66.
 #4.8.0: 08.12.26: GTDB marker genes (ContigStats G) compete as in GTDB-Tk: TIGRFAM top hit among all TIGRFAMs,
 #       Pfam clan overlaps (gtdbMarkers.pl extractor version 2; GTDBmarkerHMMs/competition/ needed).
-my $MATFILER_ver = "4.8.0";
+#4.8.1: 09.12.26: without -mapperFilterIll, bowtie2 (-mapper 1) mappings are filtered at MAPQ 10 (was 20;
+#       other mappers stay at 20): bowtie2 gives unique alignments with a few mismatches a MAPQ below 20.
+my $MATFILER_ver = "4.8.1";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -8550,8 +8552,11 @@ sub alignPostTreat{
 			$algCmd .= " | $bamfilter $MFopt{bamfilterONT}  "; #defaults to ONT (safer parameters)
 		}
 	} else { #illumina parameters
-		my $ill_filter = $postTreat{strictHybridCoverage}
-			? $MFopt{bamfilterHybridIll} : $MFopt{bamfilterIll};
+		#-mapperFilterIll unset: MAPQ 10 for bowtie2, whose MAPQ puts unique alignments with a few mismatches
+		#below 20 (MAPQ 20 dropped ~7% of correctly placed reads in a simulated benchmark), else MAPQ 20
+		my $ill_filter = $MFopt{bamfilterIll};
+		$ill_filter = ($MapperProg == 1 ? "0.05 0.75 10 3" : "0.05 0.75 20 3") if (($ill_filter // "") eq "");
+		$ill_filter = $MFopt{bamfilterHybridIll} if ($postTreat{strictHybridCoverage});
 		$algCmd .= " | $bamfilter $ill_filter ";
 	}
 
@@ -12359,7 +12364,8 @@ sub setDefaultMFconfig{
 	$MFopt{bwtIdxAssMem} = 40; #total mem in GB, not core adjusted, for building index from assembly
 	$MFopt{doBam2Cram} = 1; $MFopt{redoAssMapping} =0;
 	$MFopt{DoJGIcoverage} = 0; #only required for metabat binning, not required any longer..
-	$MFopt{bamfilterIll} = "0.05 0.75 20 3"; $MFopt{bamfilterPB} = "0.05 0.5 30 0"; $MFopt{bamfilterONT} = "0.15 0.5 10 0";
+	$MFopt{bamfilterIll} = ""; #empty: "0.05 0.75 20 3", with bowtie2 "0.05 0.75 10 3" (alignPostTreat)
+	$MFopt{bamfilterPB} = "0.05 0.5 30 0"; $MFopt{bamfilterONT} = "0.15 0.5 10 0";
 	# Hybrid preassembly coverage is deliberately conservative: alignments must
 	# cover more of the read and have substantially higher mapping confidence.
 	$MFopt{bamfilterHybridIll} = "0.03 0.90 40 5";
@@ -12642,7 +12648,7 @@ sub getCmdLineOptions{
 		"mapSortMem=i" => \$MFopt{mapSortMemGb}, #total mem for samtools sort in GB
 		"rmDuplicates=i" => \$MFopt{MapperRmDup},
 		"mappingCores=i" => \$MFopt{MapperCores},
-		"mapperFilterIll=s" => \$MFopt{bamfilterIll}, # max NM edit rate, min query coverage, min mapping quality, min clip at both ends (0 disables); default: "0.05 0.75 20 3"
+		"mapperFilterIll=s" => \$MFopt{bamfilterIll}, # max NM edit rate, min query coverage, min mapping quality, min clip at both ends (0 disables); default: "0.05 0.75 20 3", bowtie2 "0.05 0.75 10 3"
 		"mapperFilterHybridIll=s" => \$MFopt{bamfilterHybridIll},
 		"hybridMinMapQ=i" => \$MFopt{hybridMinMapQ},
 		"hybridMinBaseQ=i" => \$MFopt{hybridMinBaseQ},

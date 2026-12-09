@@ -59,7 +59,7 @@ $curSmpl = 'S1'; $JNUM = 1; $pigzBin = 'gzip'; $smtBin = $samtools; $QSBoptHR = 
 %MFconfig = (mateInsertLength => 500);
 %map = (S1 => {inputFileSizeMB => 1, inputXFileSizeMB => 1});
 %MFopt = (MapperMemory => 2, mapModeTogether => 0, DoMapModeDecoy => 0, largeMapperDB => 0, retainAllCRAM => 0,
-	doBam2Cram => 0, bamfilterIll => '0.05 0.75 20 3', bamfilterPB => '0.05 0.5 30 0', bamfilterONT => '0.15 0.5 10 0',
+	doBam2Cram => 0, bamfilterIll => '', bamfilterPB => '0.05 0.5 30 0', bamfilterONT => '0.15 0.5 10 0',
 	bamfilterHybridIll => '0.03 0.90 40 5');
 
 my $tmp = tempdir(CLEANUP => 1);
