@@ -331,8 +331,9 @@ bcftools' own profiles for long reads do: BAQ lowered the base qualities of read
 many mismatches below Q13, so in stretches where the strain differs from the assembly
 a true SNP got no call and the consensus kept the assembly base. A position with fewer
 reads than `-SNPconsMinDepth` (default 1) is N; `strain_within.pl` rebuilds the
-consensus genes with `-minSNPDepth 2`. Existing VCFs are not called again; use
-`-redoAssmblConsSNP 1` to call them with the current settings.
+consensus genes with `-minSNPDepth 2`. The calls record the SNP caller version they
+were made with (since 4.2.29); MATAFILER calls a sample again whose calls have an older
+version or none, as with `-redoAssmblConsSNP 1`. `-SNPredoOutdated 0` keeps such calls.
 
 The three callers (`-SNPcaller`) differ in what they report:
 

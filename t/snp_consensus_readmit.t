@@ -8,7 +8,8 @@ use warnings;
 #  - vcf2fna gets at least -minCallDepth 1, so positions without reads are N;
 #  - mpileup filters reads at MAPQ 20 (as bamFilter.pl and vcf2fna) and bases at Q13, and counts reads whose
 #    mate was filtered (--count-orphans), as the depth file does;
-#  - short reads are called without BAQ (-B, since 4.2.28).
+#  - short reads are called without BAQ (-B, since 4.2.28);
+#  - the completion stone records the SNP caller version of the calls (since 4.2.29).
 
 use File::Path qw(make_path);
 use File::Spec;
@@ -83,6 +84,8 @@ like($cmd, qr{vcf2fna .*-depthF \Q$consDepth\E }, 'vcf2fna reads the depth of th
 like($cmd, qr{vcf2fna .*-minCallDepth 1 }, '-SNPconsMinDepth 0 is read as 1: positions without reads are N');
 like($cmd, qr{bcftools mpileup .*--min-BQ 13 .*--min-MQ 20 --count-orphans }, 'mpileup keeps reads at MAPQ 20, bases at Q13, and reads whose mate was filtered');
 like($cmd, qr{bcftools mpileup .* -X illumina -B }, 'short reads: no BAQ, which dropped the bases of reads with many mismatches');
+like($cmd, qr{^printf 'SNPcallerVersion\\t%s\\n' \Q$Mods::SNP::SNP_CALLER_VERSION\E > \Q$snpDir\E/cons\.norm\.stone$}m,
+	'new calls: the stone records the current SNP caller version');
 
 $cmd = consensus_job(readmitFilter => '');
 like($cmd, qr{^samtools view -@ \d+ -T \S+ -C -F 0x600 -o \S+retained\.cram \Q$map\E/S1-smd\.cram$}m,
@@ -107,9 +110,14 @@ $cmd = consensus_job();
 unlike($cmd, qr/bcftools mpileup/, 'an existing VCF is not called again');
 like($cmd, qr{vcf2fna .*-depthF \Q$map\E/S1-smd\.bam\.coverage\.gz },
 	'an existing VCF without its own depth file was called from the mapping: its coverage');
+like($cmd, qr{^printf 'SNPcallerVersion\\t%s\\n' 0 > \Q$snpDir\E/cons\.norm\.stone$}m,
+	'a reused VCF is not stamped current: its stone recorded no caller version, so 0');
 touch($consDepth);
+touch("$snpDir/cons.norm.stone", "SNPcallerVersion\t$Mods::SNP::SNP_CALLER_VERSION\n");
 $cmd = consensus_job(readmitFilter => '');
 like($cmd, qr{vcf2fna .*-depthF \Q$consDepth\E }, 'an existing VCF with its own depth file keeps it');
+like($cmd, qr{^printf 'SNPcallerVersion\\t%s\\n' \Q$Mods::SNP::SNP_CALLER_VERSION\E > }m,
+	'and its stone keeps the caller version it recorded');
 
 eval { consensus_job(readmitFilter => '0.1 x') };
 like($@, qr/readmitFilter must be bamFilter\.pl thresholds/, 'a malformed filter stops');

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-09 — MATAF4 4.2.29: SNP caller version; outdated consensus SNP calls are made again
+
+- **Problem:** 4.2.27 and 4.2.28 changed which reads the consensus SNP calls use and how bcftools counts them, but existing calls stayed as they were unless `-redoAssmblConsSNP 1` was given, and nothing recorded which settings a sample's calls were made with.
+- **Fix:**
+  - `Mods/SNP.pm`: `$SNP_CALLER_VERSION` (now 1: the calls of 4.2.28), to be raised with every change after which existing calls should be made again. The consensus SNP job writes it into its completion stone (`SNP/contig.SNPc.<caller>.fna.SNP.cons.norm.stone`, a line `SNPcallerVersion<TAB>1`; until now an empty file). A job that reuses an existing VCF (consensus FASTAs added later, normalization of old calls) keeps the version that VCF's stone recorded (0 if none) instead of stamping it current.
+  - `MATAF4.pl`: before the SNP step of a sample, `snpCallsOutdated` checks the primary and support stones. Calls whose stone records an older version or none (all calls before 4.2.29), and saved VCFs without a stone (their version is not known), are made again as with `-redoAssmblConsSNP 1` (SNP directory and consensus outputs removed); the controller prints why. New option `-SNPredoOutdated` (default 1; 0 keeps existing calls). The caller version is part of the sample completion signature when consensus SNPs are requested, so finished samples are reopened once to check their calls; runs without consensus SNPs keep their signature.
+- **Existing runs:** the next MATAF4 run calls the consensus SNPs of every sample again (calls before 4.2.29 record no version). If a sample's mapping was removed, it is mapped again first, as with `-redoAssmblConsSNP 1`. Use `-SNPredoOutdated 0` to keep the existing calls.
+- Docs: `docs/flag_reference.md` (`-SNPredoOutdated`), `docs/usage.md` (*Which reads the consensus uses*), `README.md`.
+- Tests: new `t/snp_caller_version.t` (version read from a stone; current and newer versions kept; older or missing versions outdated, also in a stone from before normalization or the support scope; a saved VCF without a stone is outdated; nothing called yet is not); `t/snp_consensus_readmit.t` (new calls write the current version into the stone; a reused VCF keeps the version of its stone, 0 if it had none).
+
 ## 2026-12-09 — MATAF4 4.2.28, strain_within 1.71: consensus SNP calls without BAQ; `-minSNPDepth 2` again
 
 - **Problem:** in 4.2.27, taking back discarded alignments for the consensus raised SNP recall but doubled the consensus errors (simulated strains at 10-40x: 6.0 → 11.3 per 100 kb), mostly true SNPs in the taken-back stretches written as the assembly base. These positions had reads with the other base but no VCF record: bcftools mpileup's BAQ (per-base alignment quality, on in the `illumina` profile) lowered the base qualities of reads with many mismatches (11-15 per 150 bp in these stretches) below `--min-BQ 13`, so their bases were not counted.

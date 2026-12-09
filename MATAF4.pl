@@ -43,7 +43,7 @@ use Mods::ReadLibrary qw(
 use Mods::IO_Tamoc_progs qw(getProgPaths setConfigFile jgi_depth_cmd inputFmtSpadesLibraries inputFmtMegahitRuntimeLibraries createGapFillopt
 			buildMapperIdx mapperDBbuilt decideMapper  checkMapsDoneSH greaterComputeSpace
 			bgzfArgs bgzfCmd bgzfFilesCmd bgzfTreeCmd);
-use Mods::SNP qw(SNPconsensus_vcf SVcall_vcf);
+use Mods::SNP qw(SNPconsensus_vcf SVcall_vcf snpCallsOutdated);
 use Mods::MappingReference qw(mapping_reference_state);
 use Mods::TamocFunc qw (cram2bsam getSpecificDBpaths getFileStr displayPOTUS bam2cram checkMF checkMFFInstall);
 use Mods::FuncTools qw(vfTabStale);
@@ -339,7 +339,9 @@ sub createConsSNPandSVs;
 #4.2.28: 09.12.26: short-read consensus SNP calls run mpileup without BAQ (-B): BAQ dropped the bases of reads
 #       with many mismatches, so true SNPs in stretches where the strain differs from the assembly kept the
 #       assembly base.
-my $MATFILER_ver = "4.2.28";
+#4.2.29: 09.12.26: SNP caller version (Mods::SNP, now 1), recorded in the consensus SNP stone: calls of an
+#       older version, or without one, are made again (-SNPredoOutdated 1, the default; 0 keeps them).
+my $MATFILER_ver = "4.2.29";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -1379,7 +1381,25 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 	if ($locRedoSNPcalling){system "rm -fr $SNPdir";}
 	
 	if ($locRedoSVs){system "rm -fr $SVdir";}
-	if ($MFopt{redoSNPcons}){		system "rm -rf $SNPdir $genePredSNP* $contigsSNP* $genePredAASNP* $logDir/SNP";
+	# consensus SNP calls made by an older SNP caller version (Mods::SNP), or without a recorded one, are
+	# called again as with -redoAssmblConsSNP 1 (-SNPredoOutdated 0 keeps them)
+	my $locRedoSNPcons = $MFopt{redoSNPcons};
+	if (!$locRedoSNPcons && $MFopt{SNPredoOutdated} && !$doPreAssmFlag) {
+		my @snpCallScopes;
+		for my $scope (['primaryConsensus', $vcfSNP, $MFopt{DoConsSNP} && $map{$curSmpl}{hasPrimaryRds}],
+				['supportConsensus', $vcfSNPsupp, $MFopt{DoSuppConsSNP} && $locMapSup2Assembly]) {
+			my ($checkpoint, $vcf, $requested) = @$scope;
+			next unless $requested;
+			(my $plainStone = $sampleCheckpoints{$checkpoint}) =~ s/\.norm\.stone$/.stone/;
+			push @snpCallScopes, {stones => [$sampleCheckpoints{$checkpoint}, $plainStone], vcf => $vcf};
+		}
+		my $outdatedSNPcalls = snpCallsOutdated(@snpCallScopes);
+		if ($outdatedSNPcalls ne '') {
+			print "Calling the consensus SNPs of $SmplName again: $outdatedSNPcalls\n" unless $MFconfig{silent};
+			$locRedoSNPcons = 1;
+		}
+	}
+	if ($locRedoSNPcons){		system "rm -rf $SNPdir $genePredSNP* $contigsSNP* $genePredAASNP* $logDir/SNP";
 	} elsif ($MFopt{redoSNPgene}){		system "rm -rf $genePredSNP* $genePredAASNP* ";
 	}
 	my $genePredMarker = $MFopt{DoEukGenePred} ? ".bac" : "";
@@ -2550,7 +2570,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 							+ ($map{$curSmpl}{inputXFileSizeMB} || 0),
 						allowPendingInputs => ($variantInputsMayBePending ? 1 : 0),
 						immediateSubm => ($variantSubmissionDeferred ? 0 : 1),
-						overwrite => $MFopt{redoSNPcons}, memPJob => $MFopt{memPJob},
+						overwrite => $locRedoSNPcons, memPJob => $MFopt{memPJob},
 						STOconSNP => $sampleCheckpoints{primaryConsensus}, STOconSNPsupp => "",
 						minCallQual => $MFopt{SNPminCallQual},
 						readmitFilter => ($MFopt{retainAllCRAM} ? $MFopt{SNPreadmitFilter} : ""), #needs the CRAM's discarded alignments
@@ -2787,6 +2807,10 @@ sub sampleCompletionRequestSignature {
 	$configuration{gtdb_marker_hmms} = current_gtdb_marker_hmms()->{fingerprint} // '';
 	# Added only when requested: the completion records of runs without -profileSylph keep their signature.
 	$requested{DoSylph} = $MFopt{DoSylph} if ($MFopt{DoSylph});
+	# a new SNP caller version re-opens finished samples with consensus SNP calls, whose outdated calls are
+	# then made again (-SNPredoOutdated 1); runs without consensus SNPs keep their signature
+	$configuration{snp_caller_version} = $Mods::SNP::SNP_CALLER_VERSION
+		if (($MFopt{DoConsSNP} || $MFopt{DoSuppConsSNP}) && $MFopt{SNPredoOutdated});
 
 	return completion_request_signature({
 		completion_contract => 3,
@@ -12428,6 +12452,7 @@ sub setDefaultMFconfig{
 	#alignments the mapping filter discarded (kept QCFAIL-flagged in the CRAM) that pass these bamFilter.pl thresholds
 	#are taken back for the consensus SNP calls; "" or 0: off
 	$MFopt{SNPreadmitFilter} = "0.10 0.75 20 3";
+	$MFopt{SNPredoOutdated} = 1; #consensus SNP calls of an older SNP caller version (or none recorded) are called again
 	$MFopt{SNPcallerFlag} = "MPI"; #"MPI" mpileup or ".FB" for freebayes
 	$MFopt{callSVs} = 0; #0=not, 1=delly, 2=Sniffles2 (long reads; delly for short reads)
 	$MFopt{callSVsSupp} = 0; #same as "callSVs" but for supplemental reads
@@ -12706,6 +12731,7 @@ sub getCmdLineOptions{
 		#"SNPmem=i" => \$MFopt{memSNPcall}, #memory for consensus SNP job in Gb
 		"SNPconsMinDepth=i" => \$MFopt{consSNPminDepth}, #how many reads coverage to include position for consensus call? (0 is read as 1)
 		"SNPreadmitFilter=s" => \$MFopt{SNPreadmitFilter}, #bamFilter.pl thresholds under which discarded alignments are taken back for consensus SNP calls; 0: off
+		"SNPredoOutdated=i" => \$MFopt{SNPredoOutdated}, #1: call again consensus SNPs made by an older SNP caller version; 0: keep them
 		"SNPnormINDEL=i" => \$MFopt{normSNPindels}, #using bcftools norm to left-align indels
 		"SVcaller=i"  => \$MFopt{callSVs}, #calling structural variants: 1=delly, 2=Sniffles2 for long reads (delly for short reads). Default (0).
 
@@ -12827,6 +12853,7 @@ sub getCmdLineOptions{
 	$MFopt{SNPminCallQual} = ($MFopt{SNPcallerFlag} eq "CL3" ? 2 : 20) if ($MFopt{SNPminCallQual} < 0);
 	$MFopt{SNPreadmitFilter} =~ s/^\s+|\s+$//g;
 	$MFopt{SNPreadmitFilter} = "" if ($MFopt{SNPreadmitFilter} eq "0");
+	die "ERROR:: -SNPredoOutdated must be 0 or 1\n" unless ($MFopt{SNPredoOutdated} == 0 || $MFopt{SNPredoOutdated} == 1);
 	die "ERROR:: -SNPreadmitFilter takes bamFilter.pl thresholds (max edit rate, min query coverage, min MAPQ, min end clip; e.g. \"0.10 0.75 20 3\") or 0: \"$MFopt{SNPreadmitFilter}\"\n"
 		if (length($MFopt{SNPreadmitFilter}) && $MFopt{SNPreadmitFilter} !~ /^(?:\d+(?:\.\d*)?|\.\d+)(?:\s+(?:\d+(?:\.\d*)?|\.\d+)){3}$/);
 	if ($MFopt{DoConsSNP} && !$MFopt{saveConsFastas} && !$MFopt{saveVCF}){die "ERROR:: Can't use -SNPsaveVCF 0 and -SNPsaveConsFasta 0 -> SNP calling would not be saved in any way..\n";}

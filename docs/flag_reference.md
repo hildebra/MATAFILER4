@@ -11,7 +11,7 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.2.28` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.2.29` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.74` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.60` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
 | `strain_within.pl` | `1.71` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
@@ -244,6 +244,7 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-SNPcores` | integer | `10` | stable | Maximum cores used by consensus SNP calling. |
 | `-SNPconsMinDepth` | integer | `1` | stable | Reads a position needs to be called in the consensus; positions with fewer are N. 0 is read as 1 (before 4.2.27, 0 wrote the assembly base at positions without reads). |
 | `-SNPreadmitFilter` | string | `"0.10 0.75 20 3"` | stable | Short-read alignments that the mapping filter (`-mapperFilterIll`) discarded and the CRAM keeps flagged (`-retainAllCRAM 1`) are taken back for the consensus SNP calls if they pass these thresholds (bamFilter.pl syntax: max NM edit rate, min query coverage, min MAPQ, min clip at both ends). Mapping, coverage and abundance outputs keep the mapping filter. The read depth of the calls is written beside the VCF (`allSNP.<caller>.depth.gz`). In simulated strains 0.3-2.6% from the assembly (10-40x, MATAFILER 4.2.28 calls, `strain_within.pl -minSNPDepth 2`), SNP recall rose from 0.80 to 0.94 and distances between consensus strains from 83% to 96% of the true ones; consensus errors rose from 3.0 to 4.5 per 100 kb (with 4.2.27 calls, which used BAQ: from 6 to 11). `0`: off. |
+| `-SNPredoOutdated` | integer | `1` | stable | Consensus SNP calls record the SNP caller version they were made with (in `SNP/contig.SNPc.<caller>.fna.SNP.cons.norm.stone`; current version 1, since 4.2.29). With `1`, calls of an older version, or without a recorded one (made before 4.2.29), are made again, as with `-redoAssmblConsSNP 1`: finished samples are reopened once. `0`: keep existing calls. |
 | `-SNPnormINDEL` | integer | `1` | stable | using bcftools norm to left-align indels |
 | `-SVcaller` | integer | `0` | stable | Structural variants on the assembly: 1 = delly; 2 = Sniffles2 for long reads (ONT, PacBio) with delly for short reads. Sniffles2 runs with `--all-contigs --mosaic --mosaic-include-germline` and also keeps its `.snf` file for multi-sample calls. 0 = none. |
 

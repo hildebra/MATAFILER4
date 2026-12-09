@@ -12,7 +12,49 @@ use File::Path qw(make_path);
 
 
 use Exporter qw(import);
-our @EXPORT_OK = qw(SNPconsensus_vcf SVcall_vcf estimateConsensusCores);
+our @EXPORT_OK = qw(SNPconsensus_vcf SVcall_vcf estimateConsensusCores
+	$SNP_CALLER_VERSION snpStoneVersion snpCallsOutdated);
+
+# Version of the consensus SNP calls: the reads they use and the caller settings. Raise it with a change after
+# which existing calls should be made again. The SNP job writes it into its completion stone, and MATAF4.pl
+# calls a sample again whose stone holds an older version or none (-SNPredoOutdated 1, the default).
+#  1: MATAF4 4.2.29, with the calls of 4.2.28: discarded alignments taken back (-SNPreadmitFilter),
+#     mpileup MAPQ 20, Q13, --count-orphans, no BAQ for short reads (calls before 4.2.29 record no version)
+our $SNP_CALLER_VERSION = 1;
+
+# SNP caller version recorded in a completion stone; 0 if there is none (calls made before MATAF4 4.2.29)
+sub snpStoneVersion {
+	my ($stone) = @_;
+	open my $fh, '<', $stone or return 0;
+	my $version = 0;
+	while (my $line = <$fh>) {
+		if ($line =~ /^SNPcallerVersion\t(\d+)\s*$/) { $version = $1 + 0; last; }
+	}
+	close $fh;
+	return $version;
+}
+
+# Why the existing SNP calls of a sample are outdated, or '' if they are not. Each scope is
+# {stones => [completion stones], vcf => saved VCF or ''}: a stone with a version older than
+# $SNP_CALLER_VERSION, or a saved VCF without any stone (its version is not known), is outdated.
+sub snpCallsOutdated {
+	my (@scopes) = @_;
+	for my $scope (@scopes) {
+		my @stones = grep { defined($_) && length($_) && -e $_ } @{$scope->{stones} || []};
+		if (@stones) {
+			for my $stone (@stones) {
+				my $version = snpStoneVersion($stone);
+				next if $version >= $SNP_CALLER_VERSION;
+				return "$stone records "
+					.($version ? "SNP caller version $version" : "no SNP caller version")
+					.", the current one is $SNP_CALLER_VERSION";
+			}
+		} elsif (defined($scope->{vcf}) && length($scope->{vcf}) && fileGZe($scope->{vcf})) {
+			return "$scope->{vcf} has no completion stone, so its SNP caller version is not known";
+		}
+	}
+	return '';
+}
 
 sub estimateConsensusCores {
 	my ($inputSizeMB, $maxCores) = @_;
@@ -421,6 +463,14 @@ sub SNPconsensus_vcf{
 	}
 	$vcfFile .= ".gz" unless $vcfFile =~ /\.gz$/;
 	$vcfFileS .= ".gz" if length($vcfFileS) && $vcfFileS !~ /\.gz$/;
+	# caller version of the calls an existing stone marks (or its .stone from before normalization): the new
+	# stone keeps it when the job reuses the VCF instead of calling again
+	my %recordedCallerVersion;
+	for my $stone (grep { length } $SNPstone, $SNPsuppStone) {
+		(my $plainStone = $stone) =~ s/\.norm\.stone$/.stone/;
+		my ($normVersion, $plainVersion) = (snpStoneVersion($stone), snpStoneVersion($plainStone));
+		$recordedCallerVersion{$stone} = $normVersion > $plainVersion ? $normVersion : $plainVersion;
+	}
 	if ($normalizeIndel && length($SNPstone)){
 		my $SNPstone2 = $SNPstone; $SNPstone2 =~ s/\.norm\.stone/\.stone/;
 		if (! -e $SNPstone && -e $SNPstone2){#can just do the normalization..
@@ -748,7 +798,12 @@ sub SNPconsensus_vcf{
 	if ($cmdAll ne ""){
 		for my $scope (grep { $_->{requested} } @snpScopes) {
 			$cmdAll .= "test -s $scope->{vcf}\n" if $saveVCF;
-			$cmdAll .= "touch $scope->{stone}\n" if length($scope->{stone});
+			next unless length($scope->{stone});
+			# the stone records the caller version of the calls: the current one if they are made now,
+			# else the version of the reused VCF's stone (0: not known)
+			my $callerVersion = ($scope->{run} && !$onlyNormalize) ? $SNP_CALLER_VERSION
+				: ($recordedCallerVersion{$scope->{stone}} // 0);
+			$cmdAll .= "printf 'SNPcallerVersion\\t%s\\n' $callerVersion > $scope->{stone}\n";
 		}
 	}
 	
