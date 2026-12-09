@@ -85,7 +85,18 @@ A run is described by a tab-separated map file. Its header row starts with `#Smp
 
   A bare `bgzip` name is resolved to its absolute path when the command is generated, so jobs that activate another environment still find it. Reading stays as it is (`gzipopen`, `pigz -dc`, `zcat`), since BGZF is ordinary multi-member gzip. A Perl reader using `IO::Uncompress::Gunzip` needs `MultiStream => 1`, otherwise it stops after the first 64 KB block. `t/bgzf_compression.t` checks the helpers.
 - **Line endings are LF** (`.gitattributes` sets `eol=lf`). Generated job scripts run on Linux, so do not add CRLF.
-- **Versions and changelog**: each entry point has its own version: `$MATFILER_ver` plus the version-history comment block near the top of `MATAF4.pl`, `our $version` in `geneCat.pl`, `$MGSpipelineVersion` in `MGS.pl`, `$version` in `buildTree5.pl`. `MATAF4.pl` uses semantic versions (`MAJOR.MINOR.PATCH`, e.g. `4.1.0`, held as a quoted string; never compare it as a number), and the README badge, the README snapshot line and the table in `docs/flag_reference.md` repeat it. For a release-worthy change, bump the version, add an entry to `doc/changelog.md` (problem, fix, tests), and name the version in the commit subject (e.g. `MATAF4 4.1.0: ...`, `geneCat 0.69: ...`).
+- **Versions and changelog**: each entry point has its own version: `$MATFILER_ver` plus the version-history comment block near the top of `MATAF4.pl`, `our $version` in `geneCat.pl`, `$MGSpipelineVersion` in `MGS.pl`, `$version` in `buildTree5.pl`. `MATAF4.pl` uses semantic versions (`MAJOR.MINOR.PATCH`, e.g. `4.1.0`, held as a quoted string; never compare it as a number), and the README badge, the README snapshot line and the table in `docs/flag_reference.md` repeat it. For a release-worthy change, bump the version, add an entry to `doc/changelog.md` (problem, fix, tests), and name the version in the commit subject (e.g. `MATAF4 4.7.1: ...`, `geneCat 0.69: ...`).
+- **No major version bump without the user's agreement** (user, 2026-12-09). On your own, raise only the last number of `MATAF4.pl`'s version (`4.7.0` → `4.7.1`). A change of the first or second number (`4.7.x` → `4.8.0`, `4.x` → `5.0.0`) is a major version bump: ask the user first, even for a large change, and add it to this list once they agree. Major version bumps of `MATAF4.pl` so far (dates of the commits):
+  - `4.01`, 2026-03-13: MATAFILER4 starts (from `.75`, 2026-03-04).
+  - `4.10`, 2026-05-16: rewrite of the calling logic (old two-digit scheme: `4.04` → `4.10`; `4.11` to `4.49` were small steps).
+  - `4.1.0`, 2026-11-24: semantic versions start (after `4.49`); BGZF compression throughout.
+  - `4.2.0`, 2026-11-29: fewer, leaner and updated micromamba environments.
+  - `4.3.0`, 2026-12-03: minibwa is the default short-read mapper.
+  - `4.4.0`, 2026-12-08: GTDB marker genes from `gtdbMarkers.pl`.
+  - `4.5.0`, 2026-12-08: tools update (fastplong).
+  - `4.6.0`, 2026-12-08: the installer installs the functional databases.
+  - `4.7.0`, 2026-12-08: map lines `#inputFQregex1`, `#inputFQregex2`, `#inputFQregexSingle`.
+  - `4.8.0`, 2026-12-09: GTDB marker competition as in GTDB-Tk. Bumped without the user's agreement.
 - **Docs**: when behaviour, outputs or options change, update the matching page in `docs/` in the same change.
 - **Branches**: `main` is the default branch; current development is on `dev2`.
 - **Merging**: when your work is done and the tests pass, merge it straight into `dev2` and push. Don't leave it in a pull request: the maintainer rarely follows up PRs, so they can sit unnoticed for weeks.
