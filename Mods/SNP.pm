@@ -204,17 +204,14 @@ sub pileupcall{
 	my $bcftCallOpts = " --ploidy 1 -c -M --threads 0 -Ou "; #--multiallelic-caller  -> replaced with -c (consensus caller)
 	$bcftCallOpts .= "--variants-only " if ($varsOnly);
 	#$bcftCallOpts .= "-O z " ;# if ($normalizeIndel);
-	if ($tag eq "sup-"){
-		my $technology = $SNPIHR->{SeqTechSuppl} // "";
-		if ($technology eq "ONT"){$bcfAllOpts.=" -X ont ";
-		} elsif ($technology eq "PB"){$bcfAllOpts.=" -X pacbio-ccs ";
-		} else{$bcfAllOpts.=" -X illumina ";}
-	} else {
-		my $technology = $SNPIHR->{SeqTech} // "";
-		if ($technology eq "ONT"){$bcfAllOpts.=" -X ont ";
-		} elsif ($technology eq "PB"){$bcfAllOpts.=" -X pacbio-ccs ";
-		} else{$bcfAllOpts.=" -X illumina ";}
-	}
+	#-B (no BAQ) for short reads, as bcftools' own ont, pacbio-ccs and bgi profiles do: BAQ lowers the base
+	#qualities of reads with many mismatches below --min-BQ, so in stretches where the strain differs from the
+	#assembly a true SNP got no call and the consensus kept the assembly base (since 4.2.28; simulated strains at
+	#10-40x with taken-back alignments: 11.3 -> 4.5 consensus errors per 100 kb, no more false SNPs)
+	my $technology = ($tag eq "sup-") ? ($SNPIHR->{SeqTechSuppl} // "") : ($SNPIHR->{SeqTech} // "");
+	if ($technology eq "ONT"){$bcfAllOpts.=" -X ont ";
+	} elsif ($technology eq "PB"){$bcfAllOpts.=" -X pacbio-ccs ";
+	} else{$bcfAllOpts.=" -X illumina -B ";}
 	
 	my $cmd = "";  
 	my $locXtrCmd = ""; $locXtrCmd = " &\npids+=(\$!)" if ($runLocalTmp);

@@ -326,10 +326,13 @@ mapping filter. The read depth of these calls is written beside the VCF
 uses it. bcftools (`MPI`) counts reads with MAPQ ≥ 20 and bases ≥ Q13, as the mapping
 filter and vcf2fna do, and also reads whose mate the mapping filter removed (before
 4.2.27: MAPQ 30, Q30 and no such reads; positions covered only by them had no call and
-kept the assembly base). A position with fewer reads than
-`-SNPconsMinDepth` (default 1) is N; `strain_within.pl` rebuilds the consensus genes
-with `-minSNPDepth 3`. VCFs called before 4.2.27 are not called again; use
-`-redoAssmblConsSNP 1` for that.
+kept the assembly base). For short reads it runs without BAQ (`-B`, since 4.2.28), as
+bcftools' own profiles for long reads do: BAQ lowered the base qualities of reads with
+many mismatches below Q13, so in stretches where the strain differs from the assembly
+a true SNP got no call and the consensus kept the assembly base. A position with fewer
+reads than `-SNPconsMinDepth` (default 1) is N; `strain_within.pl` rebuilds the
+consensus genes with `-minSNPDepth 2`. Existing VCFs are not called again; use
+`-redoAssmblConsSNP 1` to call them with the current settings.
 
 The three callers (`-SNPcaller`) differ in what they report:
 

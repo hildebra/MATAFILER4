@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-09 — MATAF4 4.2.28, strain_within 1.71: consensus SNP calls without BAQ; `-minSNPDepth 2` again
+
+- **Problem:** in 4.2.27, taking back discarded alignments for the consensus raised SNP recall but doubled the consensus errors (simulated strains at 10-40x: 6.0 → 11.3 per 100 kb), mostly true SNPs in the taken-back stretches written as the assembly base. These positions had reads with the other base but no VCF record: bcftools mpileup's BAQ (per-base alignment quality, on in the `illumina` profile) lowered the base qualities of reads with many mismatches (11-15 per 150 bp in these stretches) below `--min-BQ 13`, so their bases were not counted.
+- **Fix:**
+  - `Mods/SNP.pm`: mpileup runs with `-B` (no BAQ) for short reads, as bcftools' own profiles for ONT, PacBio CCS and BGI reads already do. ONT and PacBio calls are unchanged.
+  - `strain_within.pl` 1.71: `-minSNPDepth 2` by default again (1.70: 3, which called a quarter fewer positions at 2-5x).
+- **Benchmark** (the 48 simulated samples of 4.2.27; taken-back alignments, consensus at `-minSNPDepth 2`; 4.2.27 → 4.2.28 calls):
+
+  | Samples | Errors per 100 kb | SNP recall |
+  |---|---|---|
+  | pure, 2-5x (6) | 14.0 → 5.5 | 0.669 → 0.672 |
+  | pure, 10-40x (6) | 11.3 → 4.5 | 0.943 → 0.945 |
+  | 2-strain mixtures, 20x (8) | 34.9 → 34.1 | 0.824 → 0.826 |
+  | tree set, pure, 10x (8) | 7.2 → 4.7 | 0.926 → 0.928 |
+  | tree set, 80/20 mixtures, 10x (11) | 44.7 → 41.0 | 0.848 → 0.850 |
+
+  False SNPs do not change (pure 10-40x: 99 → 100; alleles of the minor strain in mixtures: 1,465 → 1,488). Distances between consensus strains: 95.8% → 96.0% (pure tree set) and 83.7% → 84.0% (80/20 set) of the true ones; Robinson-Foulds distances unchanged (0 and 2 of 16). Taking back alignments now costs 1.5 errors per 100 kb at 10-40x (3.0 → 4.5; with BAQ: 6.0 → 11.3), for recall 0.80 → 0.94. Compared with 4.2.26 (MAPQ 30, Q30, BAQ, no reads taken back): pure 10-40x 23.6 → 4.5 errors per 100 kb, recall 0.75 → 0.94; pure 2-5x 43.2 → 5.5, recall 0.44 → 0.67. Most errors left in pure samples are true SNPs next to an indel that the reads align differently, and positions in collapsed repeats.
+- **Existing runs:** VCFs are not called again; `-redoAssmblConsSNP 1` calls them with the new settings. `strain_within.pl` uses depth 2 on its next rebuild of the consensus genes.
+- Docs: `docs/usage.md` (*Which reads the consensus uses*), `docs/flag_reference.md` (`-SNPreadmitFilter`, `-minSNPDepth`), `README.md`.
+- Tests: `t/snp_consensus_readmit.t` (short reads are called with `-X illumina -B`; ONT reads with the `ont` profile and neither of these).
+
 ## 2026-12-09 — the programs in `bin/` are executable in git
 
 - **Problem:** git stored all files in `bin/` with mode 644, since they were added. A Linux clone could not run the bundled programs (`sdm`, `LCA`, `rtk2`, `rdCover`, `MSAfix`, `vcf2fna`, `clusterMAGs`, `cc.bin`, `fna2faa`, fetchMG and its `hmmsearch`, `cdbfasta`, `cdbyank`) until someone ran `chmod +x` by hand, and the unit tests that need them were skipped. The installer does not set the bit.

@@ -333,7 +333,8 @@ my $completionMessage = "";
 #      -SNPcaller CL3 (Clair3, -minSNPCallQual 2 by default); -MSAprog 0 (MSAProbs, removed) is rejected
 #1.70: -minSNPDepth 3 by default (was 2); consensus genes are rebuilt with the depth file MATAFILER writes
 #      beside the VCF (allSNP.<caller>.depth.gz) when its SNP step took back discarded alignments
-my $version = "1.70";
+#1.71: -minSNPDepth 2 by default again
+my $version = "1.71";
 
 
 my $cmdCall = join(" ", $0, @ARGV) . "\n";
@@ -526,7 +527,7 @@ my $familyVar = ""; my $groupStabilityVars = "";
 my $individualVar = "AssmblGrps";
 
 #SNP calling
-my $minSNPDepth = 3; #3 since 1.70 (was 2): in simulated strains at 2-5x, fewer consensus errors (14 -> 11 per 100 kb) and slightly truer strain distances, at the cost of fewer called positions
+my $minSNPDepth = 2; #2 again since 1.71 (3 in 1.70): 3 called a quarter fewer positions at 2-5x read depth
 my $minSNPCallQual = -1; #-1: the caller's default, 20 (weak evidence in metag context); 2 for Clair3 (CL3)
 my $useAdaptiveQual = 0.0; #adaptive quality filtering in vcf2fna (based on depth)? Default: 0 (deactivated)
 my $depthFilterScale =0.15; # if DP < mean contig depth *x, filter. Default: 0.15

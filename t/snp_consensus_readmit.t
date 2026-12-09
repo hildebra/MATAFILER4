@@ -7,7 +7,8 @@ use warnings;
 #  - a VCF keeps the depth file it was called with on a rerun;
 #  - vcf2fna gets at least -minCallDepth 1, so positions without reads are N;
 #  - mpileup filters reads at MAPQ 20 (as bamFilter.pl and vcf2fna) and bases at Q13, and counts reads whose
-#    mate was filtered (--count-orphans), as the depth file does.
+#    mate was filtered (--count-orphans), as the depth file does;
+#  - short reads are called without BAQ (-B, since 4.2.28).
 
 use File::Path qw(make_path);
 use File::Spec;
@@ -81,6 +82,7 @@ unlike($cmd, qr/-F 0x600/, 'no plain retained-only copy when alignments are take
 like($cmd, qr{vcf2fna .*-depthF \Q$consDepth\E }, 'vcf2fna reads the depth of the reads that were called');
 like($cmd, qr{vcf2fna .*-minCallDepth 1 }, '-SNPconsMinDepth 0 is read as 1: positions without reads are N');
 like($cmd, qr{bcftools mpileup .*--min-BQ 13 .*--min-MQ 20 --count-orphans }, 'mpileup keeps reads at MAPQ 20, bases at Q13, and reads whose mate was filtered');
+like($cmd, qr{bcftools mpileup .* -X illumina -B }, 'short reads: no BAQ, which dropped the bases of reads with many mismatches');
 
 $cmd = consensus_job(readmitFilter => '');
 like($cmd, qr{^samtools view -@ \d+ -T \S+ -C -F 0x600 -o \S+retained\.cram \Q$map\E/S1-smd\.cram$}m,
@@ -91,6 +93,8 @@ unlike($cmd, qr/--readmit/, 'nothing is taken back');
 
 $cmd = consensus_job(SeqTech => 'ONT');
 unlike($cmd, qr/--readmit/, 'long reads: nothing is taken back');
+like($cmd, qr{bcftools mpileup .* -X ont }, 'long reads: the ont profile');
+unlike($cmd, qr{ -X illumina| -B }, 'and no short-read options');
 $cmd = consensus_job(minDepth => 3, readmitFilter => 0);
 unlike($cmd, qr/--readmit/, 'a filter of 0 is off');
 like($cmd, qr{vcf2fna .*-minCallDepth 3 }, 'a minimum depth above 1 is passed on');

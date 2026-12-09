@@ -336,7 +336,10 @@ sub createConsSNPandSVs;
 #       default up to 10% edits; CRAM short reads) and write their own depth file (allSNP.<caller>.depth.gz);
 #       mpileup keeps MAPQ >= 20, Q13 and reads with a filtered mate (was MAPQ 30, Q30); positions without
 #       reads are N also at -SNPconsMinDepth 0 (default now 1).
-my $MATFILER_ver = "4.2.27";
+#4.2.28: 09.12.26: short-read consensus SNP calls run mpileup without BAQ (-B): BAQ dropped the bases of reads
+#       with many mismatches, so true SNPs in stretches where the strain differs from the assembly kept the
+#       assembly base.
+my $MATFILER_ver = "4.2.28";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
