@@ -133,4 +133,35 @@ like($errors, qr/further malformed SAM record warnings are suppressed/,
 isnt($status, 0, 'invalid threshold returns a failure status');
 like($errors, qr/max_edit_rate must be a number between 0 and 1/, 'invalid argument has clear usage guidance');
 
+# --readmit (SNP consensus): a CRAM's retained alignments pass unchanged; QCFAIL-flagged (0x200) discarded
+# alignments are tested again and come back without 0x200 if they pass, or are dropped.
+{
+	my $retained = sam_record(name => 'retained', flag => 99, nm => 9, cigar => '100M',
+		seq => ('A' x 100), qual => ('I' x 100));
+	my $edit8 = sam_record(name => 'edit8', flag => 0x200 | 147, nm => 8, cigar => '100M',
+		seq => ('A' x 100), qual => ('I' x 100));
+	my $edit12 = sam_record(name => 'edit12', flag => 0x200 | 83, nm => 12, cigar => '100M',
+		seq => ('A' x 100), qual => ('I' x 100));
+	my $flagged_low_mapq = sam_record(name => 'flagged-mapq', flag => 0x200, mapq => 5, nm => 0, cigar => '100M',
+		seq => ('A' x 100), qual => ('I' x 100));
+	($status, $output, $errors) = run_filter($header . $retained . $edit8 . $edit12 . $flagged_low_mapq,
+		'--readmit', 0.10, 0.75, 20, 3);
+	is($status, 0, '--readmit runs');
+	my @lines = split /\n/, $output;
+	is(scalar(@lines), 3, '--readmit writes the header, the retained and the readmitted record');
+	is($lines[0], "\@SQ\tSN:ref\tLN:1000", '--readmit keeps the header');
+	is($lines[1], substr($retained, 0, -1), 'an unflagged record passes unchanged, even above the thresholds');
+	my @readmitted = split /\t/, $lines[2];
+	is($readmitted[0], 'edit8', 'a flagged record within the looser edit rate is taken back');
+	is($readmitted[1], 147, 'a taken-back record loses only the QCFAIL flag');
+	like($errors, qr/Flagged \(0x200\) records readmitted: 1\n/, '--readmit counts readmitted records');
+	like($errors, qr/Flagged \(0x200\) records dropped: 2\n/, '--readmit counts dropped records');
+	like($errors, qr/Mapping quality \(<20\): 1\n/, '--readmit reports a dropped record failing MAPQ');
+	like($errors, qr/Edit rate \(>0\.1\): 1\n/, '--readmit reports a dropped record failing the edit rate');
+
+	($status, $output, $errors) = run_filter('', '--readmit', '--discarded', 'x.bam', 0.1);
+	isnt($status, 0, '--readmit cannot be combined with --discarded');
+	like($errors, qr/cannot be combined/, '--readmit with --discarded is explained');
+}
+
 done_testing();

@@ -330,7 +330,11 @@ sub createConsSNPandSVs;
 #       Pfam clan overlaps (gtdbMarkers.pl extractor version 2; GTDBmarkerHMMs/competition/ needed).
 #4.8.1: 09.12.26: without -mapperFilterIll, bowtie2 (-mapper 1) mappings are filtered at MAPQ 10 (was 20;
 #       other mappers stay at 20): bowtie2 gives unique alignments with a few mismatches a MAPQ below 20.
-my $MATFILER_ver = "4.8.1";
+#4.2.27: 09.12.26: consensus SNP calls take back alignments the mapping filter discarded (-SNPreadmitFilter,
+#       default up to 10% edits; CRAM short reads) and write their own depth file (allSNP.<caller>.depth.gz);
+#       mpileup keeps MAPQ >= 20, Q13 and reads with a filtered mate (was MAPQ 30, Q30); positions without
+#       reads are N also at -SNPconsMinDepth 0 (default now 1).
+my $MATFILER_ver = "4.2.27";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -2544,6 +2548,7 @@ for ($JNUM=$from; $JNUM<$to;$JNUM++){
 						overwrite => $MFopt{redoSNPcons}, memPJob => $MFopt{memPJob},
 						STOconSNP => $sampleCheckpoints{primaryConsensus}, STOconSNPsupp => "",
 						minCallQual => $MFopt{SNPminCallQual},
+						readmitFilter => ($MFopt{retainAllCRAM} ? $MFopt{SNPreadmitFilter} : ""), #needs the CRAM's discarded alignments
 						callConsSNP => $calcConsSNP, callConsSNPSupp => $calcSuppConsSNP,
 						#struct vars
 						callSVs => $MFopt{callSVs}, vcfSVfile => $vcfSV, vcfSVfileS => $vscSVsupp, callSVsSupp => $MFopt{callSVsSupp},
@@ -12414,7 +12419,10 @@ sub setDefaultMFconfig{
 	$MFopt{SNPminCallQual} = -1; $MFopt{memPJob} = 0; #SNPminCallQual -1: the caller's default (20; 2 for Clair3). memPJob 0: default estimation
 	$MFopt{saveVCF} = 1; $MFopt{saveConsFastas} = 0;
     #$MFopt{memSNPcall} = 23; -> no longer used
-	$MFopt{maxSNPcores} = 10;  $MFopt{consSNPminDepth} = 0; $MFopt{normSNPindels} = 1;
+	$MFopt{maxSNPcores} = 10;  $MFopt{consSNPminDepth} = 1; $MFopt{normSNPindels} = 1; #consSNPminDepth 0 is read as 1: uncovered positions are N
+	#alignments the mapping filter discarded (kept QCFAIL-flagged in the CRAM) that pass these bamFilter.pl thresholds
+	#are taken back for the consensus SNP calls; "" or 0: off
+	$MFopt{SNPreadmitFilter} = "0.10 0.75 20 3";
 	$MFopt{SNPcallerFlag} = "MPI"; #"MPI" mpileup or ".FB" for freebayes
 	$MFopt{callSVs} = 0; #0=not, 1=delly, 2=Sniffles2 (long reads; delly for short reads)
 	$MFopt{callSVsSupp} = 0; #same as "callSVs" but for supplemental reads
@@ -12691,7 +12699,8 @@ sub getCmdLineOptions{
 		"SNPcaller=s" => \$MFopt{SNPcallerFlag},
 		"SNPcores=i" => \$MFopt{maxSNPcores},
 		#"SNPmem=i" => \$MFopt{memSNPcall}, #memory for consensus SNP job in Gb
-		"SNPconsMinDepth=i" => \$MFopt{consSNPminDepth}, #how many reads coverage to include position for consensus call?
+		"SNPconsMinDepth=i" => \$MFopt{consSNPminDepth}, #how many reads coverage to include position for consensus call? (0 is read as 1)
+		"SNPreadmitFilter=s" => \$MFopt{SNPreadmitFilter}, #bamFilter.pl thresholds under which discarded alignments are taken back for consensus SNP calls; 0: off
 		"SNPnormINDEL=i" => \$MFopt{normSNPindels}, #using bcftools norm to left-align indels
 		"SVcaller=i"  => \$MFopt{callSVs}, #calling structural variants: 1=delly, 2=Sniffles2 for long reads (delly for short reads). Default (0).
 
@@ -12811,6 +12820,10 @@ sub getCmdLineOptions{
 		if ($MFopt{SNPcallerFlag} ne "MPI" && $MFopt{SNPcallerFlag} ne "FB" && $MFopt{SNPcallerFlag} ne "CL3");
 	#Clair3's QUAL is on another scale than bcftools' and FreeBayes' (true calls from about 4 up to 35)
 	$MFopt{SNPminCallQual} = ($MFopt{SNPcallerFlag} eq "CL3" ? 2 : 20) if ($MFopt{SNPminCallQual} < 0);
+	$MFopt{SNPreadmitFilter} =~ s/^\s+|\s+$//g;
+	$MFopt{SNPreadmitFilter} = "" if ($MFopt{SNPreadmitFilter} eq "0");
+	die "ERROR:: -SNPreadmitFilter takes bamFilter.pl thresholds (max edit rate, min query coverage, min MAPQ, min end clip; e.g. \"0.10 0.75 20 3\") or 0: \"$MFopt{SNPreadmitFilter}\"\n"
+		if (length($MFopt{SNPreadmitFilter}) && $MFopt{SNPreadmitFilter} !~ /^(?:\d+(?:\.\d*)?|\.\d+)(?:\s+(?:\d+(?:\.\d*)?|\.\d+)){3}$/);
 	if ($MFopt{DoConsSNP} && !$MFopt{saveConsFastas} && !$MFopt{saveVCF}){die "ERROR:: Can't use -SNPsaveVCF 0 and -SNPsaveConsFasta 0 -> SNP calling would not be saved in any way..\n";}
 	die "ERROR:: assembly consensus SNP calling requires -assembleMG to select an assembly mode\n"
 		if !$MFopt{DoAssembly} && ($MFopt{DoConsSNP} || $MFopt{DoSuppConsSNP});

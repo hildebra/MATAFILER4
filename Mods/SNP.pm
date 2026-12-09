@@ -2,7 +2,7 @@ package Mods::SNP;
 use warnings;
 use strict;
 
-use Mods::IO_Tamoc_progs qw(getProgPaths);
+use Mods::IO_Tamoc_progs qw(getProgPaths bgzfCmd);
 use Mods::GenoMetaAss qw( gzipopen systemW filsizeMB readFasta readGFF writeFasta reverse_complement_IUPAC fileGZs fileGZe );
 use Mods::Subm qw(qsubSystem emptyQsubOpt qsubSystem2);
 use Mods::TamocFunc qw (cram2bsam mappingRetainedBytes);
@@ -188,15 +188,18 @@ sub pileupcall{
 	my $useFB = 1;	$useFB = 0 if (uc($SNPIHR->{SNPcaller}) eq "MPI");
 	my $overwrite = $SNPIHR->{overwrite};
 
-	#basic caller options..
-	my $minBQ=30; my $minMQ=30.0;
+	#basic caller options: reads as the mapping filter (bamFilter.pl, MAPQ 20) and vcf2fna (-minMQ 20) keep them,
+	#bases at bcftools' default Q13 (until 4.2.27: MAPQ 30, Q30). --count-orphans: a read whose mate the mapping
+	#filter removed counts, as in the depth file vcf2fna reads; without it, such positions had depth but no call
+	#and kept the assembly base (simulated strains 2-5x: 41 -> 6 consensus errors per 100 kb)
+	my $minBQ=13; my $minMQ=20;
 	#freebayes std options
 	my $frAllOpts= "-u -i -m $minMQ -q $minBQ -C 1 -F 0.1 -k -X --pooled-continuous --report-monomorphic  --min-repeat-entropy 1 --use-best-n-alleles 2 -G 1 ";
 	#bcftools options #-q = map qual -Q = base qual
 	# Keep the pipe in uncompressed BCF and request only annotations accepted by
 	# current bcftools mpileup. Bias INFO fields are emitted by the caller when
 	# applicable and are not valid values for mpileup's --annotate option.
-	my $bcfAllOpts = " -Ou --min-BQ $minBQ -d 12000 --threads $threads --min-MQ $minMQ -a FORMAT/DP,FORMAT/AD,FORMAT/ADF,FORMAT/ADR,FORMAT/SP";
+	my $bcfAllOpts = " -Ou --min-BQ $minBQ -d 12000 --threads $threads --min-MQ $minMQ --count-orphans -a FORMAT/DP,FORMAT/AD,FORMAT/ADF,FORMAT/ADR,FORMAT/SP";
 	#--skip-indels #--count-orphans -a DP,AD,ADF,ADR,SP
 	my $bcftCallOpts = " --ploidy 1 -c -M --threads 0 -Ou "; #--multiallelic-caller  -> replaced with -c (consensus caller)
 	$bcftCallOpts .= "--variants-only " if ($varsOnly);
@@ -341,7 +344,14 @@ sub SNPconsensus_vcf{
 	my $vcf2fnaBin = getProgPaths("vcf2fna");
 	my $regionPlanner = getProgPaths("consVCF_region_planner");
 	my $pigzBin = getProgPaths("pigz");
-	
+	# Thresholds (bamFilter.pl syntax) under which alignments the mapping filter discarded are taken back for
+	# the consensus: CRAM short-read mappings that keep them QCFAIL-flagged (-retainAllCRAM). Empty or 0: off.
+	my $readmitFilter = $SNPIHR->{readmitFilter} // "";
+	$readmitFilter =~ s/^\s+|\s+$//g;
+	$readmitFilter = "" if $readmitFilter eq "0";
+	die "SNP readmitFilter must be bamFilter.pl thresholds (max edit rate, min query coverage, min MAPQ, min end clip): '$readmitFilter'\n"
+		if length($readmitFilter) && $readmitFilter !~ /^(?:\d+(?:\.\d*)?|\.\d+)(?:\s+(?:\d+(?:\.\d*)?|\.\d+)){0,3}$/;
+
 	my $memPJob =0;
 	#get parameteres
 	my $samcores = 12;
@@ -538,6 +548,15 @@ sub SNPconsensus_vcf{
 			if !defined($scope->{mapping}) || !length($scope->{mapping})
 				|| (!$allowPendingInputs && !-s $scope->{mapping});
 	}
+	# Depth of the reads a VCF was called from: written beside the VCF when discarded alignments were taken
+	# back (they are not in the mapping's coverage file); strain_within.pl reads it as well.
+	for my $scope (@snpScopes) {
+		(my $consDepth = $scope->{vcf} // "") =~ s/\.vcf\.gz$/.depth.gz/;
+		$scope->{cons_depth} = ($consDepth ne ($scope->{vcf} // "")) ? $consDepth : "";
+		my $technology = $SNPIHR->{$scope->{name} eq 'primary' ? 'SeqTech' : 'SeqTechSuppl'} // "";
+		$scope->{readmit} = (length($readmitFilter) && $bamcram eq "cram" && length($scope->{cons_depth})
+			&& $technology ne "ONT" && $technology ne "PB") ? 1 : 0;
+	}
 	die "SNP reference is missing or empty: $refFA\n"
 		unless $allowPendingInputs || -s $refFA;
 	if ($allowPendingInputs) {
@@ -580,6 +599,14 @@ sub SNPconsensus_vcf{
 	#die "hasPrimaryRds: $hasPrimaryRds\n";
 
 	for my $scope (grep { $_->{requested} } @snpScopes) {
+		# a VCF called now from taken-back alignments gets its own depth file; an existing VCF keeps the
+		# depth file it was called with (its own, or else the mapping's coverage)
+		my $ownDepth = $scope->{run} ? $scope->{readmit}
+			: (length($scope->{cons_depth}) && -s $scope->{cons_depth});
+		if ($ownDepth) {
+			${$scope->{depth_file}} = $scope->{cons_depth};
+			next;
+		}
 		${$scope->{depth_file}} = _coverage_file_for_mapping(
 			$scope->{mapping}, "$scope->{name} SNP", $allowPendingInputs,
 		);
@@ -597,8 +624,26 @@ sub SNPconsensus_vcf{
 			."|| [ ! -s $scope->{mapping}.$indexSuffix ]; then "
 			."rm -f $scope->{mapping}.$indexSuffix; "
 			."$smtBin index -@ $samcores  $scope->{mapping}; fi\n";
-		$scopeCmd .= "$smtBin view -@ $samcores -T $refFA -C -F 0x600 -o $scope->{call_mapping} $scope->{mapping}\n"
-			."$smtBin index -@ $samcores $scope->{call_mapping}\n" if $scope->{call_mapping} ne $scope->{mapping};
+		if ($scope->{call_mapping} ne $scope->{mapping} && $scope->{readmit}) {
+			# retained alignments plus the discarded (0x200) ones that pass $readmitFilter; duplicates stay out
+			my $bamFilterBin = getProgPaths("bamFilter_scr");
+			my $sam2bed = getProgPaths("samcov2bed");
+			my $readmitLog = "$scope->{call_mapping}.readmit.log";
+			$scopeCmd .= "echo \"Taking back discarded alignments that pass $readmitFilter\"\n"
+				."$smtBin view -h -@ $samcores -T $refFA -F 0x400 $scope->{mapping} "
+				."| $bamFilterBin --readmit $readmitFilter 2> $readmitLog "
+				."| $smtBin view -@ $samcores -T $refFA -C -o $scope->{call_mapping} -\n"
+				."cat $readmitLog\nrm -f $readmitLog\n"
+				."$smtBin index -@ $samcores $scope->{call_mapping}\n"
+				."$smtBin depth --reference $refFA -aa -@ $samcores $scope->{call_mapping} | $sam2bed | "
+				.bgzfCmd($samcores)." -c > $scope->{cons_depth}.tmp\n"
+				."test -s $scope->{cons_depth}.tmp\nmv -f $scope->{cons_depth}.tmp $scope->{cons_depth}\n";
+		} elsif ($scope->{call_mapping} ne $scope->{mapping}) {
+			$scopeCmd .= "$smtBin view -@ $samcores -T $refFA -C -F 0x600 -o $scope->{call_mapping} $scope->{mapping}\n"
+				."$smtBin index -@ $samcores $scope->{call_mapping}\n";
+		}
+		# a depth file from an earlier call with taken-back alignments does not belong to this VCF
+		$scopeCmd .= "rm -f $scope->{cons_depth}\n" if !$scope->{readmit} && length($scope->{cons_depth});
 		$scopeCmd .= $scope->{region_cmd} || "";
 		my ($deps, $chunks, $pileCmd) = $useClair3
 			? clair3call($scope->{call_mapping}, $scope->{tag}, $SNPIHR, $scope->{tmp_out}, $actualCores)
@@ -667,8 +712,11 @@ sub SNPconsensus_vcf{
 		my $technology = $SNPIHR->{$technologyKey} // '';
 		length($technology) ? $technology : 'ill';
 	} @consensusScopes;
+	# vcf2fna reads -minCallDepth 0 as "no coverage masking" and writes reference bases where no read maps:
+	# uncovered positions must be N, so the consensus needs at least one read
+	my $vcfMinDepth = $minDepth < 1 ? 1 : $minDepth;
 	$vcf2fnaOpt = "-seqPlatform ".join(',', @platforms)
-		." -t 1 -minCallDepth ".join(',', map { $minDepth } @consensusScopes)
+		." -t 1 -minCallDepth ".join(',', map { $vcfMinDepth } @consensusScopes)
 		." -minCallQual $minCallQual ";
 	$vcf2fnaIns .= "-inVCF ".join(',', map { $_->{vcf} } @consensusScopes)
 		." -depthF ".join(',', map { ${$_->{depth_file}} } @consensusScopes)." ";
@@ -685,7 +733,8 @@ sub SNPconsensus_vcf{
 	$postcmd .= "test -s $ofasCons.gz\n" if $createFastas;
 	$postcmd .= "test -s $SNPIHR->{genefna}\ntest -s $SNPIHR->{genefaa}\n" if $createGeneFastas;
 	$postcmd .= "rm -f $vcfFile.csi $vcfFileS.csi\n";
-	$postcmd .= "rm -f $vcfFile $vcfFileS $primaryNormStone $supportNormStone\n" if !$saveVCF;
+	$postcmd .= "rm -f $vcfFile $vcfFileS $primaryNormStone $supportNormStone "
+		.join(" ", grep { length } map { $_->{cons_depth} } @snpScopes)."\n" if !$saveVCF;
 	#} else {
 	#	if ($SNPsuppStone ne "" ){die "support reads activated. combined SNP calling only works current with use of the \"-SNPsaveVCF 1\" MATAFILER option. Aborting\n";}
 		#$postcmd .= "#DEBUG\ncp $tmpOut.lz4 $ofasConsDir\n\n";

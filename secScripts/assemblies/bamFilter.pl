@@ -4,7 +4,7 @@ use strict;
 use Getopt::Long qw(GetOptions);
 
 sub usage {
-	return "Usage: bamFilter.pl [--discarded OUT.bam [--samtools PATH]] [max_edit_rate [min_query_coverage [min_mapq [min_end_clip]]]]\n";
+	return "Usage: bamFilter.pl [--discarded OUT.bam [--samtools PATH] | --readmit] [max_edit_rate [min_query_coverage [min_mapq [min_end_clip]]]]\n";
 }
 
 sub fraction_arg {
@@ -38,9 +38,14 @@ sub parse_cigar {
 
 # --discarded: alignments failing the thresholds are still set unmapped on STDOUT as before,
 # and are also written to OUT.bam with FLAG 0x200 (QCFAIL) so they can be kept, flagged, in the CRAM.
-my ($discarded_path, $samtools) = ('', 'samtools');
-GetOptions('discarded=s' => \$discarded_path, 'samtools=s' => \$samtools) or die usage();
+# --readmit: the input is a mapping that holds its retained alignments and its QCFAIL-flagged discarded
+# ones (MATAFILER's canonical CRAM). Records without 0x200 pass unchanged; flagged records are tested
+# again with the thresholds given, and written without 0x200 if they pass; flagged records that fail
+# again are dropped. The SNP consensus uses this to take back alignments a looser filter accepts.
+my ($discarded_path, $samtools, $readmit) = ('', 'samtools', 0);
+GetOptions('discarded=s' => \$discarded_path, 'samtools=s' => \$samtools, 'readmit' => \$readmit) or die usage();
 die usage() if @ARGV > 4;
+die usage() . "--readmit and --discarded cannot be combined\n" if $readmit && $discarded_path ne '';
 
 # Positional arguments are retained for compatibility with existing MATAFILER
 # command construction.  "max_edit_rate" is the maximum NM edit fraction,
@@ -60,6 +65,9 @@ my %counts = (
 	edit_rate        => 0,
 	malformed        => 0,
 	end_clipped      => 0,
+	passed_through   => 0,
+	readmitted       => 0,
+	dropped          => 0,
 );
 
 my $discarded_fh;
@@ -98,7 +106,10 @@ while (my $line = <STDIN>) {
 
 		# Records that were already unmapped do not contain enough alignment data to
 		# evaluate and must pass through unchanged after their basic SAM validation.
-		if ($flag & 0x4) {
+		if ($readmit && !($flag & 0x200)) {
+			$counts{passed_through}++;
+			$output_record = "$line\n";
+		} elsif ($flag & 0x4) {
 			$counts{already_unmapped}++;
 			$output_record = "$line\n";
 		} else {
@@ -176,14 +187,24 @@ while (my $line = <STDIN>) {
 				$counts{mapq}++;
 			}
 
-			if ($failed) {
-				$discarded_record = join("\t", $sam[0], $flag | 0x200, @sam[2 .. $#sam]) . "\n" if $discarded_fh;
-				$sam[1] = $flag | 0x4;
-				$counts{filtered}++;
+			if ($readmit) {
+				if ($failed) {
+					$counts{dropped}++;
+				} else {
+					$sam[1] = $flag & ~0x200;
+					$counts{readmitted}++;
+					$output_record = join("\t", @sam) . "\n";
+				}
 			} else {
-				$counts{retained}++;
+				if ($failed) {
+					$discarded_record = join("\t", $sam[0], $flag | 0x200, @sam[2 .. $#sam]) . "\n" if $discarded_fh;
+					$sam[1] = $flag | 0x4;
+					$counts{filtered}++;
+				} else {
+					$counts{retained}++;
+				}
+				$output_record = join("\t", @sam) . "\n";
 			}
-			$output_record = join("\t", @sam) . "\n";
 		}
 		1;
 	};
@@ -198,12 +219,30 @@ while (my $line = <STDIN>) {
 		}
 		next;
 	}
-	print $output_record or die "bamFilter: cannot write SAM record: $!\n";
+	if (defined $output_record) {
+		print $output_record or die "bamFilter: cannot write SAM record: $!\n";
+	}
 	print {$discarded_fh} $discarded_record or die "bamFilter: cannot write discarded record: $!\n"
 		if defined $discarded_record;
 }
 if ($discarded_fh) {
 	close($discarded_fh) or die "bamFilter: $samtools failed while writing $discarded_path\n";
+}
+
+if ($readmit) {
+	print STDERR "BamFilter --readmit\n"
+		. "Input records: $counts{records}\n"
+		. "Unflagged records passed through: $counts{passed_through}\n"
+		. "Flagged (0x200) records readmitted: $counts{readmitted}\n"
+		. "Flagged (0x200) records dropped: $counts{dropped}\n"
+		. "Malformed SAM records skipped: $counts{malformed}\n"
+		. "Failure reasons of dropped records (non-exclusive):\n"
+		. "  Mapping quality (<$min_mapq): $counts{mapq}\n"
+		. "  Query coverage (<$min_query_coverage): $counts{coverage}\n"
+		. "  Edit rate (>$max_edit_rate): $counts{edit_rate}\n"
+		. "  Both ends clipped (>=$min_end_clip bases; 0 disables): $counts{end_clipped}\n"
+		. "Done\n";
+	exit 0;
 }
 
 print STDERR "BamFilter\n"

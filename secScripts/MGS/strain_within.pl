@@ -331,7 +331,9 @@ my $completionMessage = "";
 #1.68: distinguish extraction pairs, retained MSA samples, and completed outputs
 #1.69: a rebuild may clear an empty custom -outD; launchers create it before it can be marked;
 #      -SNPcaller CL3 (Clair3, -minSNPCallQual 2 by default); -MSAprog 0 (MSAProbs, removed) is rejected
-my $version = 1.69;
+#1.70: -minSNPDepth 3 by default (was 2); consensus genes are rebuilt with the depth file MATAFILER writes
+#      beside the VCF (allSNP.<caller>.depth.gz) when its SNP step took back discarded alignments
+my $version = "1.70";
 
 
 my $cmdCall = join(" ", $0, @ARGV) . "\n";
@@ -524,7 +526,7 @@ my $familyVar = ""; my $groupStabilityVars = "";
 my $individualVar = "AssmblGrps";
 
 #SNP calling
-my $minSNPDepth = 2; #changed to two: seems to give better results
+my $minSNPDepth = 3; #3 since 1.70 (was 2): in simulated strains at 2-5x, fewer consensus errors (14 -> 11 per 100 kb) and slightly truer strain distances, at the cost of fewer called positions
 my $minSNPCallQual = -1; #-1: the caller's default, 20 (weak evidence in metag context); 2 for Clair3 (CL3)
 my $useAdaptiveQual = 0.0; #adaptive quality filtering in vcf2fna (based on depth)? Default: 0 (deactivated)
 my $depthFilterScale =0.15; # if DP < mean contig depth *x, filter. Default: 0.15
@@ -8275,6 +8277,15 @@ sub reduceSeqTech{
 	
 }
 
+# The read depth that belongs to a consensus VCF. MATAFILER 4.2.27+ writes allSNP.<caller>.depth.gz beside the
+# VCF when its SNP step took back discarded alignments (-SNPreadmitFilter): those reads are not in the mapping's
+# coverage file. VCFs without it were called from the mapping's reads, so its coverage file belongs to them.
+sub consensusDepthFile{
+	my ($vcf, $mappingDepth) = @_;
+	(my $depth = $vcf) =~ s/\.vcf(?:\.gz)?$/.depth.gz/;
+	return ($depth ne $vcf && -s $depth) ? $depth : $mappingDepth;
+}
+
 sub createConsFastas{
 	my ($cD, $sm, $oFNA, $oFAA, $append2LOG, $returnCmd) = @_;
 	my $vcf2fnaBin = getProgPaths("vcf2fna");
@@ -8283,13 +8294,13 @@ sub createConsFastas{
 	my $primary = $map{$sm}{SeqTech} // '';
 	my @platforms = (reduceSeqTech(length($primary) ? $primary : 'hiSeq'));
 	my @vcfs = ("$cD/$lSNPdir/$lConsVCF");
-	my @depths = ("$cD$lMAPdir/$sm$bamDepthFsuffix");
+	my @depths = (consensusDepthFile("$cD/$lSNPdir/$lConsVCF", "$cD$lMAPdir/$sm$bamDepthFsuffix"));
 	my $support = $map{$sm}{SupportReads} // '';
 	my $secondary = $support =~ /PB:/ ? 'PB' : $support =~ /ONT:/ ? 'ONT' : '';
 	if (length($secondary)) {
 		push @platforms, $secondary;
 		push @vcfs, "$cD/$lSNPdir/$lConsVCFsup";
-		push @depths, "$cD$lMAPdir/$sm$bamDepthFsuffixSup";
+		push @depths, consensusDepthFile("$cD/$lSNPdir/$lConsVCFsup", "$cD$lMAPdir/$sm$bamDepthFsuffixSup");
 	}
 	# Keep the same SNP thresholds for primary-only and supported read sets.
 	my $skipTerm = $noIndels ? " -skipINDELs" : "";

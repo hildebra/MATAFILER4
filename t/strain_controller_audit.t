@@ -38,7 +38,7 @@ for my $name (qw(retainedMSAInputMB mgsTreePath mgsOutputComplete
 	scratchMGSInputState validateTreeInputResolution writeTooFewMarker
 	writeNoRecoverableLociMarker writeStrainWorkflowState
 	cleanupLegacyStrainWorkflowStateFiles writeStrainWorkflowHeartbeat
-	writeStrainWorkflowFailure createConsFastas reduceSeqTech shellQuote)) {
+	writeStrainWorkflowFailure consensusDepthFile createConsFastas reduceSeqTech shellQuote)) {
 	my ($sub) = $source =~ /(sub \Q$name\E\s*\{.*?^\})/ms;
 	BAIL_OUT("Missing controller helper $name") unless $sub;
 	push @helpers, $sub;
@@ -345,6 +345,20 @@ subtest 'Consensus command simplification preserves primary and hybrid options' 
 	my $expected = StrainControllerFixture::createConsFastas('/input', 'sample', 'nt', 'aa', 0, 1);
 	StrainControllerFixture::createConsFastas('/input', 'sample', 'nt', 'aa', 0, 0);
 	is($StrainControllerFixture::lastCommand, $expected, 'execution and generated scripts use the same command');
+
+	# MATAFILER 4.2.27 writes the depth of reads it took back for the calls beside the VCF: it replaces the
+	# mapping's coverage for that VCF only
+	my $dir = "$tmp/own depth";
+	$StrainControllerFixture::lConsVCF = 'allSNP.MPI.vcf.gz';
+	$StrainControllerFixture::lConsVCFsup = 'allSNP.MPI-sup.vcf.gz';
+	$StrainControllerFixture::map{sample} = { SeqTech => 'ill', SupportReads => 'PB:reads' };
+	write_file("$dir/SNP/allSNP.MPI.depth.gz", "x\n");
+	my @args = shellwords(StrainControllerFixture::createConsFastas($dir, 'sample', 'nt', 'aa', 0, 1));
+	my ($depths) = map { $args[$_ + 1] } grep { $args[$_] eq '-depthF' } 0 .. $#args;
+	is($depths, "$dir/SNP/allSNP.MPI.depth.gz,$dir/mapping/sample.support.depth",
+		"a VCF's own depth file replaces the mapping coverage; the support VCF without one keeps its coverage");
+	is(StrainControllerFixture::consensusDepthFile("$dir/SNP/none.vcf.gz", 'cov.gz'), 'cov.gz',
+		'without its own depth file a VCF gets the mapping coverage');
 };
 
 done_testing();

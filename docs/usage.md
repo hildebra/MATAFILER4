@@ -313,6 +313,24 @@ matter most:
   same assembly (one `AssmblGrps` group), then compare the allele frequency
   (`FORMAT/AF`, or `FORMAT/AD`) of a site between the samples.
 
+**Which reads the consensus uses.** The mapping filter (`-mapperFilterIll`) discards
+reads with more than 5% edits. Where a sample's strain differs from the assembly by
+more than that over a read length, it removes all of the strain's reads, and the
+consensus is N there; with a second strain that matches the assembly, the consensus
+even takes that strain's bases. The consensus SNP calls therefore take back the
+discarded alignments that pass `-SNPreadmitFilter` (default `"0.10 0.75 20 3"`: up to
+10% edits). This needs the CRAM to keep discarded alignments (`-retainAllCRAM 1`, the
+default) and applies to short reads; mapping, coverage and abundance outputs keep the
+mapping filter. The read depth of these calls is written beside the VCF
+(`SNP/allSNP.<caller>.depth.gz`), and the consensus (here and in `strain_within.pl`)
+uses it. bcftools (`MPI`) counts reads with MAPQ ≥ 20 and bases ≥ Q13, as the mapping
+filter and vcf2fna do, and also reads whose mate the mapping filter removed (before
+4.2.27: MAPQ 30, Q30 and no such reads; positions covered only by them had no call and
+kept the assembly base). A position with fewer reads than
+`-SNPconsMinDepth` (default 1) is N; `strain_within.pl` rebuilds the consensus genes
+with `-minSNPDepth 3`. VCFs called before 4.2.27 are not called again; use
+`-redoAssmblConsSNP 1` for that.
+
 The three callers (`-SNPcaller`) differ in what they report:
 
 | Caller | Reads | Reports |

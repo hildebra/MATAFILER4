@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-09 — MATAF4 4.2.27, strain_within 1.70: consensus SNP calls take back discarded alignments; uncovered positions are N
+
+- **Problem:** a benchmark of the consensus genotypes (48 simulated *S. epidermidis* samples: 11 strains 0.3-2.6% from the assembly at 1-40x read depth, pure, in 2-strain mixtures and in two 11-strain tree sets; scored against the true genomes, with the consensus genes as `strain_within.pl` rebuilds them and FastTree trees) found four causes of error:
+  1. The mapping filter (`-mapperFilterIll`, `bamFilter.pl`, at most 5% edits) discards all reads of a strain where it differs from the assembly by more than that over a read length. The consensus is N there (SNP recall 0.75 at 10-40x), or, if a second strain in the sample matches the assembly, takes that strain's bases. Distances between consensus strains were 76% of the true distances for pure strains and 61% for 80/20 mixtures.
+  2. bcftools mpileup counted only reads with MAPQ ≥ 30 and bases ≥ Q30, and skipped reads whose mate the mapping filter had removed, while the depth file vcf2fna masks with counts every retained read. Positions covered only by such reads had depth but no call, so they kept the assembly base; at 2-5x, this caused most of the 43 consensus errors per 100 kb.
+  3. `strain_within.pl -minSNPDepth 2` called positions supported by 2 reads.
+  4. `-SNPconsMinDepth 0`, the default, turns off vcf2fna's coverage masking: positions without any read were written as the assembly base instead of N.
+- **Fix:**
+  - `Mods/SNP.pm`: when the CRAM keeps the discarded alignments (`-retainAllCRAM 1`, the default) and the reads are short reads, the scratch copy for the calls is `samtools view -F 0x400 <cram> | bamFilter.pl --readmit <filter>`. Retained alignments pass; discarded (QCFAIL, 0x200) alignments that pass the new option `-SNPreadmitFilter` (default `"0.10 0.75 20 3"`: up to 10% edits) lose the flag; duplicates stay out. The depth of these reads (`samtools depth -aa`) is written beside the VCF as `SNP/allSNP.<caller>.depth.gz` and is the depth file vcf2fna masks with; a VCF called without readmission removes an older one. Mapping, coverage and abundance outputs keep the mapping filter. `-SNPreadmitFilter 0`, BAM mappings and ONT/PacBio reads call from the retained alignments, as before.
+  - `secScripts/assemblies/bamFilter.pl --readmit`: tests the QCFAIL-flagged records of a mapping again with the thresholds given, writes those that pass without the flag and drops the others; records without the flag pass unchanged. It prints its counts and the failure reasons of the dropped records.
+  - mpileup (`-SNPcaller MPI`): `--min-MQ 20 --min-BQ 13 --count-orphans` (was `--min-MQ 30 --min-BQ 30`), as the mapping filter and vcf2fna (`-minMQ 20`) keep reads.
+  - vcf2fna gets `-minCallDepth` 1 or more, so positions without reads are N; `-SNPconsMinDepth` defaults to 1 and 0 is read as 1.
+  - `strain_within.pl` 1.70: `-minSNPDepth 3` by default; consensus genes are rebuilt with the VCF's own depth file when it exists (new `consensusDepthFile`), else with the mapping's coverage, as before.
+- **Benchmark** (sums over the samples of each group; before: 4.2.26 calls and `-minSNPDepth 2`; after: 4.2.27 calls and `-minSNPDepth 3`):
+
+  | Samples | Errors per 100 kb | SNP recall | Positions called |
+  |---|---|---|---|
+  | pure, 2-5x (6) | 43.2 → 10.9 | 0.44 → 0.53 | 0.73 → 0.58 |
+  | pure, 10-40x (6) | 23.6 → 10.5 | 0.75 → 0.94 | 0.963 → 0.982 |
+  | 2-strain mixtures, 20x (8) | 41.4 → 34.2 | 0.72 → 0.82 | 0.984 → 0.985 |
+  | tree set, pure, 10x (8) | 8.4 → 6.8 | 0.78 → 0.93 | 0.981 → 0.982 |
+  | tree set, 80/20 mixtures, 10x (11) | 100.9 → 40.3 | 0.64 → 0.85 | 0.980 → 0.981 |
+
+  Distances between consensus strains rose from 76% to 96% of the true distances (pure tree set; Robinson-Foulds distance to the true tree 2 → 0 of 16) and from 61% to 85% (80/20 set; Pearson r 0.982 → 0.999; RF 2 → 2). Each change on its own: the mpileup settings alone give the fewest errors (pure 10-40x: 5.0 per 100 kb, recall 0.80); taking back discarded alignments raises recall to 0.94 and the distances from 84% to 96% of the true ones, with 5 more errors per 100 kb, mostly true SNPs in taken-back stretches that are still shown as the assembly base. `--count-orphans` alone cut errors at 2-5x from 41 to 6 per 100 kb. `-minSNPDepth 3` instead of 2 (with the new calls): 2-5x errors 14 → 11 per 100 kb, positions called 0.76 → 0.58, distances slightly closer to the true ones. SNP precision stays ≥ 0.999 in pure samples; in mixtures, more alleles of the minor strain are called (0.962 → 0.958).
+- **Existing runs:** VCFs and consensus files are not called again; `-redoAssmblConsSNP 1` calls them with the new settings. `strain_within.pl` uses the new default depth on its next rebuild of the consensus genes, and the mapping's coverage for VCFs without their own depth file.
+- Docs: `docs/usage.md` (*Which reads the consensus uses*), `docs/flag_reference.md` (`-SNPconsMinDepth`, new `-SNPreadmitFilter`, `-minSNPDepth`), `README.md`.
+- Tests: `t/bam_filter.t` (`--readmit`: an unflagged record passes unchanged, a flagged one within the looser edit rate comes back without the flag, flagged ones failing edit rate or MAPQ are dropped and counted; `--readmit` with `--discarded` stops); new `t/snp_consensus_readmit.t` writes the SNP job with `SNPconsensus_vcf` (readmission pipe, own depth file and its use by vcf2fna, mpileup thresholds, `-minCallDepth 1` for 0; no readmission without a filter, for ONT or with filter 0, where an older depth file is removed; an existing VCF keeps the depth file it was called with; a malformed filter stops); `t/strain_controller_audit.t` (a VCF's own depth file replaces the mapping coverage, the support VCF keeps its coverage).
+
 ## 2026-12-09 — MATAF4 4.8.1: bowtie2 mappings are filtered at MAPQ 10
 
 - **Problem:** the Illumina alignment filter (`-mapperFilterIll`, `bamFilter.pl`) required MAPQ 20 with every mapper. bowtie2 gives unique alignments with a few mismatches a MAPQ below 20, so with `-mapper 1` the filter discarded many correctly placed reads. A local benchmark of `bamFilter.pl` (simulated reads of two communities of 32 genomes with close relatives, every genome in the reference) measured 92.5% of the correctly placed bowtie2 alignments kept at MAPQ 20, 97.1% at MAPQ 10, and 0.02 vs 0.04 alignments on a wrong genome per 10,000 kept (unfiltered: 34). minibwa, the default mapper, keeps 97.9% at MAPQ 20.

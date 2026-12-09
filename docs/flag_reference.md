@@ -11,10 +11,10 @@ This page is validated against the repository Perl source files for `MATAF4.pl`,
 
 | Script | Version in referenced source | Role |
 |---|---:|---|
-| `MATAF4.pl` | `4.8.1` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
+| `MATAF4.pl` | `4.2.27` | Main sample-level pipeline: read detection, preprocessing, host filtering, assembly, mapping, binning, SNP/SV calling and read-based profiling. |
 | `geneCat.pl` | `0.74` | Gene catalog construction and downstream gene-catalog annotation/MGS orchestration. |
 | `MGS.pl` | `0.60` | MGS/MAG dereplication, abundance/taxonomy and optional strain workflow orchestration. |
-| `strain_within.pl` | `1.69` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
+| `strain_within.pl` | `1.70` | Within-MGS locus extraction, quality control, tree preparation/submission and downstream hand-off. |
 | `strain_within_2.2.pl` | `0.50` | Within-MGS tree postprocessing, strain statistics and optional population-genetic analysis. |
 | `buildTree5.pl` | `5.95` | Phylogenetic tree construction and related MSA/population-genetic analyses. |
 
@@ -242,7 +242,8 @@ Main sample-level pipeline. `MATAF4.pl -help` prints the option tables below, so
 | `-SNPsaveConsFasta` | integer | `0` | stable | Save consensus fasta from vcf calls? Default: 0 -> too large, can be quickly recreated.. |
 | `-SNPcaller` | string | `"MPI"` | stable | Consensus variant caller: MPI for bcftools mpileup, FB for FreeBayes, CL3 for Clair3 (environment `MF4clair3`; reports minor alleles with their frequency; models in config keys `clair3ModelONT`, `clair3ModelPB`, `clair3ModelIll`). |
 | `-SNPcores` | integer | `10` | stable | Maximum cores used by consensus SNP calling. |
-| `-SNPconsMinDepth` | integer | `0` | stable | how many reads coverage to include position for consensus call? |
+| `-SNPconsMinDepth` | integer | `1` | stable | Reads a position needs to be called in the consensus; positions with fewer are N. 0 is read as 1 (before 4.2.27, 0 wrote the assembly base at positions without reads). |
+| `-SNPreadmitFilter` | string | `"0.10 0.75 20 3"` | stable | Short-read alignments that the mapping filter (`-mapperFilterIll`) discarded and the CRAM keeps flagged (`-retainAllCRAM 1`) are taken back for the consensus SNP calls if they pass these thresholds (bamFilter.pl syntax: max NM edit rate, min query coverage, min MAPQ, min clip at both ends). Mapping, coverage and abundance outputs keep the mapping filter. The read depth of the calls is written beside the VCF (`allSNP.<caller>.depth.gz`). In simulated strains 0.3-2.6% from the assembly (10-40x), SNP recall rose from 0.80 to 0.94 and distances between consensus strains from 84% to 96% of the true ones; consensus errors rose from 5 to 11 per 100 kb, mostly true SNPs in the taken-back stretches still shown as the assembly base. `0`: off. |
 | `-SNPnormINDEL` | integer | `1` | stable | using bcftools norm to left-align indels |
 | `-SVcaller` | integer | `0` | stable | Structural variants on the assembly: 1 = delly; 2 = Sniffles2 for long reads (ONT, PacBio) with delly for short reads. Sniffles2 runs with `--all-contigs --mosaic --mosaic-include-germline` and also keeps its `.snf` file for multi-sample calls. 0 = none. |
 
@@ -576,7 +577,7 @@ Questionable sample-locus observations are masked first. A sample still carrying
 | `-abundanceMaxModifiedZ` | float | `3.5` | stable | Modified-Z threshold for depth outliers. |
 | `-forceSNPcalls` | integer | `0` | advanced | Force regeneration of consensus FASTA from VCF. |
 | `-preCompConsSNP` | integer | `0` | advanced | Precompute consensus SNPs in this many blocks; `0` disables it. |
-| `-minSNPDepth` | integer | `2` | stable | Minimum SNP depth. |
+| `-minSNPDepth` | integer | `3` | stable | Reads a position needs to be called when consensus genes are rebuilt from the VCF; positions with fewer are N. `3` since strain_within 1.70 (was `2`): in simulated strains at 2-5x read depth, consensus errors fell from 14 to 11 per 100 kb (with MATAFILER 4.2.27 SNP calls; from 43 to 22 with older calls), while 58% instead of 76% of positions were called; strain distances came slightly closer to the true ones. |
 | `-minSNPCallQual` | integer | `20` (`2` with `-SNPcaller CL3`) | stable | Minimum SNP call quality. |
 | `-skipIndels` | integer | `1` | stable | Exclude indels from consensus processing. |
 | `-SNPadaptiveQual` | float | `0` | advanced | Adaptive depth-based quality filtering; `0` disables it. |
