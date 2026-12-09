@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09 — MATAF4 4.2.30: faster take-back of discarded alignments for the consensus SNP calls
+
+- **Problem:** to take back discarded alignments (`-SNPreadmitFilter`), the consensus SNP job sent every record of the CRAM as SAM text through `bamFilter.pl --readmit`, a single Perl process, although only the discarded (0x200) ones are tested; the retained ones were split into fields, checked and printed unchanged. Perl set the pace of the step (on a cluster: one core at ~90% for each job, the two samtools beside it at 15–45%, and 18+ minutes of Perl CPU time per sample).
+- **Fix:** `Mods/SNP.pm` (`SNPconsensus_vcf`): only the discarded alignments without duplicates (`-f 0x200 -F 0x400`) go through `bamFilter.pl --readmit`, into a temporary BAM in the job's scratch folder; the retained ones (`-F 0x600`) stay binary and `samtools merge -c -p` merges both by position into the CRAM the calls read (`-c -p` keeps the read group and `@PG` IDs: without them merge renames the read groups of the second input). The CRAM decoding and encoding use the job's threads.
+- **Results:** 4.1 M records (10 benchmark mappings, 250 k discarded): 18.0 s → 8.2 s with 2 threads, 18.0 s → 11.8 s with 1 (a copy of the retained alignments alone: 6.4 s and 10.1 s). The same records as before; only alignments that start at the same position can come in another order, which `bcftools mpileup` (`-d 12000`) does not see. The calls do not change, so the SNP caller version stays 1 and nothing is called again.
+- **Log:** the `BamFilter --readmit` block in the SNP log now counts only the discarded alignments as input records (`Unflagged records passed through: 0`).
+- Tests: `t/snp_consensus_readmit.t` checks the new commands; new `t/snp_readmit_pipe.t` runs them with a real samtools on a small CRAM (retained, taken-back and dropped alignments, duplicates, two alignments at the same position; read groups kept; temporary files removed); it skips itself without samtools (set `MF4_MAPPER_BIN`).
+
 ## 2026-12-09 — MATAF4 4.2.29: SNP caller version; outdated consensus SNP calls are made again
 
 - **Problem:** 4.2.27 and 4.2.28 changed which reads the consensus SNP calls use and how bcftools counts them, but existing calls stayed as they were unless `-redoAssmblConsSNP 1` was given, and nothing recorded which settings a sample's calls were made with.

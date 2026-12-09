@@ -9,7 +9,9 @@ use warnings;
 #  - mpileup filters reads at MAPQ 20 (as bamFilter.pl and vcf2fna) and bases at Q13, and counts reads whose
 #    mate was filtered (--count-orphans), as the depth file does;
 #  - short reads are called without BAQ (-B, since 4.2.28);
-#  - the completion stone records the SNP caller version of the calls (since 4.2.29).
+#  - the completion stone records the SNP caller version of the calls (since 4.2.29);
+#  - only the discarded alignments go through bamFilter.pl; the retained ones are merged back (since 4.2.30).
+# t/snp_readmit_pipe.t runs these commands with a real samtools.
 
 use File::Path qw(make_path);
 use File::Spec;
@@ -73,13 +75,16 @@ sub consensus_job {
 my $snpDir = "$root/S1/SNP";
 my $consDepth = "$snpDir/allSNP.MPI.depth.gz";
 my $cmd = consensus_job();
-like($cmd, qr{^samtools view -h -@ \d+ -T \Q$root\E/assembly/contigs\.fna -F 0x400 \Q$map\E/S1-smd\.cram \| bamFilter_scr --readmit 0\.10 0\.75 20 3 2> \S+ \| samtools view -@ \d+ -T \S+ -C -o (\S+retained\.cram) -$}m,
-	'the calls read the retained and the taken-back alignments, without duplicates');
-my ($scratch) = $cmd =~ /-C -o (\S+retained\.cram) -$/m;
+like($cmd, qr{^samtools view -h -@ \d+ -T \Q$root\E/assembly/contigs\.fna -f 0x200 -F 0x400 \Q$map\E/S1-smd\.cram \| bamFilter_scr --readmit 0\.10 0\.75 20 3 2> \S+ \| samtools view -1 -@ \d+ -o (\S+retained\.cram)\.readmitted\.bam -$}m,
+	'only the discarded alignments, without duplicates, go through bamFilter.pl');
+my ($scratch) = $cmd =~ /-o (\S+retained\.cram)\.readmitted\.bam -$/m;
+like($cmd, qr{^samtools view -u -@ \d+ -T \S+ -F 0x600 \Q$map\E/S1-smd\.cram \| samtools merge -c -p -f -@ \d+ --reference \S+contigs\.fna -O cram -o \Q$scratch\E - \Q$scratch\E\.readmitted\.bam$}m,
+	'the calls read the retained alignments merged with the taken-back ones');
+like($cmd, qr{^rm -f \Q$scratch\E\.readmitted\.bam$}m, 'the taken-back alignments are removed after the merge');
 like($cmd, qr{^samtools depth --reference \S+contigs\.fna -aa -@ \d+ \Q$scratch\E \| samcov2bed \| bgzip -@ \d+ -c > \Q$consDepth\E\.tmp$}m,
 	'their read depth goes beside the VCF');
 like($cmd, qr{^mv -f \Q$consDepth\E\.tmp \Q$consDepth\E$}m, 'the depth file appears complete or not at all');
-unlike($cmd, qr/-F 0x600/, 'no plain retained-only copy when alignments are taken back');
+unlike($cmd, qr/-C -F 0x600/, 'no plain retained-only copy when alignments are taken back');
 like($cmd, qr{vcf2fna .*-depthF \Q$consDepth\E }, 'vcf2fna reads the depth of the reads that were called');
 like($cmd, qr{vcf2fna .*-minCallDepth 1 }, '-SNPconsMinDepth 0 is read as 1: positions without reads are N');
 like($cmd, qr{bcftools mpileup .*--min-BQ 13 .*--min-MQ 20 --count-orphans }, 'mpileup keeps reads at MAPQ 20, bases at Q13, and reads whose mate was filtered');

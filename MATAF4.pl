@@ -341,7 +341,9 @@ sub createConsSNPandSVs;
 #       assembly base.
 #4.2.29: 09.12.26: SNP caller version (Mods::SNP, now 1), recorded in the consensus SNP stone: calls of an
 #       older version, or without one, are made again (-SNPredoOutdated 1, the default; 0 keeps them).
-my $MATFILER_ver = "4.2.29";
+#4.2.30: 09.12.26: taking back discarded alignments for the consensus SNP calls is faster: only the discarded
+#       ones go through bamFilter.pl, the retained ones are merged back by samtools merge (same reads, same calls).
+my $MATFILER_ver = "4.2.30";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

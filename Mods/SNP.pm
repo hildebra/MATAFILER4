@@ -672,15 +672,22 @@ sub SNPconsensus_vcf{
 			."rm -f $scope->{mapping}.$indexSuffix; "
 			."$smtBin index -@ $samcores  $scope->{mapping}; fi\n";
 		if ($scope->{call_mapping} ne $scope->{mapping} && $scope->{readmit}) {
-			# retained alignments plus the discarded (0x200) ones that pass $readmitFilter; duplicates stay out
+			# retained alignments plus the discarded (0x200) ones that pass $readmitFilter; duplicates stay out.
+			# Only the discarded ones go through bamFilter.pl (as SAM text, on one core); the retained ones stay
+			# binary and are merged back by position (since 4.2.30; before, every record went through bamFilter.pl,
+			# which set the pace of the step). merge -c -p keeps the read group and @PG IDs of both inputs.
 			my $bamFilterBin = getProgPaths("bamFilter_scr");
 			my $sam2bed = getProgPaths("samcov2bed");
 			my $readmitLog = "$scope->{call_mapping}.readmit.log";
+			my $readmitted = "$scope->{call_mapping}.readmitted.bam";
 			$scopeCmd .= "echo \"Taking back discarded alignments that pass $readmitFilter\"\n"
-				."$smtBin view -h -@ $samcores -T $refFA -F 0x400 $scope->{mapping} "
+				."$smtBin view -h -@ $samcores -T $refFA -f 0x200 -F 0x400 $scope->{mapping} "
 				."| $bamFilterBin --readmit $readmitFilter 2> $readmitLog "
-				."| $smtBin view -@ $samcores -T $refFA -C -o $scope->{call_mapping} -\n"
+				."| $smtBin view -1 -@ $samcores -o $readmitted -\n"
 				."cat $readmitLog\nrm -f $readmitLog\n"
+				."$smtBin view -u -@ $samcores -T $refFA -F 0x600 $scope->{mapping} "
+				."| $smtBin merge -c -p -f -@ $samcores --reference $refFA -O cram -o $scope->{call_mapping} - $readmitted\n"
+				."rm -f $readmitted\n"
 				."$smtBin index -@ $samcores $scope->{call_mapping}\n"
 				."$smtBin depth --reference $refFA -aa -@ $samcores $scope->{call_mapping} | $sam2bed | "
 				.bgzfCmd($samcores)." -c > $scope->{cons_depth}.tmp\n"
