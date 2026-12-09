@@ -8,6 +8,12 @@ package Mods::MarkerGenes;
 # is a valid result (an assembly without marker genes). The GTDB stone also records
 # which extractor and which marker HMMs made the table, so a table made by an older
 # extractor or from another GTDB release is extracted again.
+#
+# Besides the 168 marker models, the extractor needs the competition libraries of
+# GTDB-Tk's top-hit step: all TIGRFAM models, and the Pfam families of the clans that
+# hold a Pfam marker (with their clan table). They live in the competition/ folder of
+# MATAFILER4's own marker folder (GTDBmarkerHMMs), written by gtdbMarkerHMMs.pl, also
+# when the marker models themselves come from GTDB-Tk data.
 
 use strict;
 use warnings;
@@ -26,16 +32,28 @@ our @EXPORT_OK = qw(
 	read_marker_stone write_marker_stone
 	gtdb_markers_status gtdb_markers_complete
 	fmg_markers_complete fmg_write_stone
+	hmm_header_identity read_pfam_clans
 	$GTDB_MARKER_EXTRACTOR_VERSION $GTDB_MARKER_TABLE $GTDB_MARKER_STONE
-	$FMG_TABLE $FMG_STONE
+	$FMG_TABLE $FMG_STONE %GTDB_COMPETITION_FILES
 );
 
 # Raise when the extractor's output changes: every table is then extracted again.
-our $GTDB_MARKER_EXTRACTOR_VERSION = '1';
+# 2: GTDB-Tk's competition against all TIGRFAMs and the Pfam marker clans.
+our $GTDB_MARKER_EXTRACTOR_VERSION = '2';
 our $GTDB_MARKER_TABLE = 'marker_genes_meta.tsv';
 our $GTDB_MARKER_STONE = 'marker_genes.sto';
 our $FMG_TABLE = 'FMGids.txt';
 our $FMG_STONE = 'FMG.sto';
+
+# Files of a competition/ folder. MANIFEST (written last by gtdbMarkerHMMs.pl) holds the
+# model counts and identities; its checksum is part of the HMM fingerprint.
+our %GTDB_COMPETITION_FILES = (
+	dir => 'competition',
+	tigrfam => 'tigrfam.HMM',
+	pfam => 'pfam_clans.hmm',
+	clans => 'pfam_clans.tsv',
+	manifest => 'MANIFEST',
+);
 
 # GTDB-Tk's BAC120_MARKERS and AR53_MARKERS (gtdbtk/config/common.py). The names are
 # the ones data/GTDBcutoffs.txt and the GTDB reference marker genes use.
@@ -124,17 +142,40 @@ sub _marker_dirs {
 	return ();
 }
 
-# Finds the 168 GTDB marker HMMs. Arguments (all optional; unset ones are read from the
-# configuration): hmm_dir (an explicit folder, used alone), gtdbtk_db, fallback_dir.
-# Returns {source, root, release, files => {id => path}, fingerprint}, or {error => text}.
+# The competition libraries in <dir>/competition, or undef when one of them is missing.
+# Returns {dir, tigrfam, pfam, clans, manifest => paths, identity => sha256 of MANIFEST,
+# info => MANIFEST key/values}.
+sub _competition_libraries {
+	my ($root) = @_;
+	return undef unless defined($root) && length($root);
+	my $dir = File::Spec->catdir($root, $GTDB_COMPETITION_FILES{dir});
+	my %lib = (dir => $dir);
+	for my $key (qw(tigrfam pfam clans manifest)) {
+		$lib{$key} = File::Spec->catfile($dir, $GTDB_COMPETITION_FILES{$key});
+		return undef unless -s $lib{$key};
+	}
+	open my $fh, '<', $lib{manifest} or return undef;
+	my $manifest = do { local $/; <$fh> };
+	close $fh;
+	$lib{identity} = sha256_hex($manifest);
+	$lib{info} = _read_key_values($lib{manifest});
+	return \%lib;
+}
+
+# Finds the 168 GTDB marker HMMs and the competition libraries. Arguments (all optional;
+# unset ones are read from the configuration): hmm_dir (an explicit folder, used alone),
+# gtdbtk_db, fallback_dir. The competition libraries are taken from the marker folder's
+# competition/ folder, else from the one in fallback_dir (GTDBmarkerHMMs).
+# Returns {source, root, release, files => {id => path}, competition => {...}, fingerprint},
+# or {error => text}.
 sub resolve_gtdb_marker_hmms {
 	my (%args) = @_;
-	my @roots;
+	my (@roots, $own);
 	if (defined($args{hmm_dir}) && length($args{hmm_dir})) {
 		@roots = ($args{hmm_dir});
 	} else {
 		my $tk = exists($args{gtdbtk_db}) ? $args{gtdbtk_db} : getProgPaths('GTDBtk_DB', 0);
-		my $own = exists($args{fallback_dir}) ? $args{fallback_dir} : getProgPaths('GTDBmarkerHMMs', 0);
+		$own = exists($args{fallback_dir}) ? $args{fallback_dir} : getProgPaths('GTDBmarkerHMMs', 0);
 		@roots = grep { defined($_) && length($_) } ($tk, $own);
 	}
 	my @tried;
@@ -164,10 +205,19 @@ sub resolve_gtdb_marker_hmms {
 				. " marker HMMs missing, e.g. @missing[0 .. ($#missing < 4 ? $#missing : 4)])";
 			next;
 		}
+		my $competition = _competition_libraries($root) // _competition_libraries($own);
+		unless ($competition) {
+			my @where = map { File::Spec->catdir($_, $GTDB_COMPETITION_FILES{dir}) }
+				grep { defined($_) && length($_) } ($root, (defined($own) && $own ne $root ? $own : ()));
+			push @tried, "$root (marker HMMs complete, but no competition libraries in "
+				. join(' or ', @where) . ")";
+			next;
+		}
 		my $fp = sha256_hex(join("\n", "extractor=$GTDB_MARKER_EXTRACTOR_VERSION",
+			"competition=$competition->{identity}",
 			map { join("\t", $_, _hmm_identity($files{$_})) } sort keys %files));
 		return {source => $source, root => $root, release => $release,
-			files => \%files, fingerprint => $fp};
+			files => \%files, competition => $competition, fingerprint => $fp};
 	}
 	my $error = @tried ? "no complete set of GTDB marker HMMs in: " . join('; ', @tried)
 		: "neither GTDBtk_DB nor GTDBmarkerHMMs is set in the MATAFILER config";
@@ -179,23 +229,53 @@ sub resolve_gtdb_marker_hmms {
 # own folder gives the same identity, so switching folders does not re-extract tables.
 sub _hmm_identity {
 	my ($path) = @_;
-	my %h;
+	my $header = '';
 	open my $fh, '<', $path or return 'unreadable';
 	while (my $line = <$fh>) {
 		last if $line =~ /^HMM\s/;
-		$h{$1} = $2 if $line =~ /^(NAME|ACC|LENG|CKSUM|GA|TC|NC)\s+(.*?)\s*;?\s*$/;
+		$header .= $line;
 	}
 	close $fh;
-	$h{CKSUM} //= 'size:' . (-s $path);
+	return hmm_header_identity($header, 'size:' . (-s $path));
+}
+
+# The identity of a model from the text of its header (or its whole record); $noCksum
+# stands in for a missing CKSUM line.
+sub hmm_header_identity {
+	my ($text, $noCksum) = @_;
+	my %h;
+	for my $line (split /\n/, $text) {
+		last if $line =~ /^HMM\s/;
+		$h{$1} = $2 if $line =~ /^(NAME|ACC|LENG|CKSUM|GA|TC|NC)\s+(.*?)\s*;?\s*$/;
+	}
+	$h{CKSUM} //= $noCksum if defined $noCksum;
 	return join("\t", map { $h{$_} // '' } qw(NAME ACC LENG CKSUM GA TC NC));
+}
+
+# competition/pfam_clans.tsv: family name, accession, clan, nested families (names,
+# comma-separated). Returns {name => {acc, clan, nested => {name => 1}}}.
+sub read_pfam_clans {
+	my ($path) = @_;
+	my %fam;
+	open my $fh, '<', $path or die "Cannot read $path: $!\n";
+	while (my $line = <$fh>) {
+		next if $line =~ /^#/;
+		$line =~ s/[\r\n]+$//;
+		my ($name, $acc, $clan, $nested) = split /\t/, $line;
+		next unless defined($clan) && length($clan);
+		$fam{$name} = {acc => $acc, clan => $clan,
+			nested => {map { $_ => 1 } grep { length } split /,/, $nested // ''}};
+	}
+	close $fh;
+	return \%fam;
 }
 
 # How to install the marker HMMs, for error messages.
 sub gtdb_marker_install_hint {
-	return "Install the GTDB marker HMMs with\n"
+	return "Install the GTDB marker HMMs and the TIGRFAM/Pfam competition libraries with\n"
 		. "  perl \$MF4DIR/helpers/install/gtdbMarkerHMMs.pl\n"
-		. "(writes the folder of config key GTDBmarkerHMMs), or install the GTDB-Tk reference data\n"
-		. "(perl \$MF4DIR/helpers/install/get_gtdb.pl --tk) and point GTDBtk_DB at it.\n";
+		. "(writes the folder of config key GTDBmarkerHMMs; it takes the libraries from the GTDB-Tk\n"
+		. "reference data in GTDBtk_DB when installed, else downloads Pfam 33.1 and TIGRFAMs 15.0).\n";
 }
 
 # The configured marker HMMs, or die with how to install them.

@@ -137,16 +137,40 @@ the installed GTDB release:
    which `helpers/install/gtdbMarkerHMMs.pl` cuts out of the Pfam 33.1 and TIGRFAMs 15.0
    libraries, the releases of GTDB's marker models.
 
-The installer runs `gtdbMarkerHMMs.pl`, which does nothing when either folder is already
-complete. `MATAF4.pl` stops at start when an assembly run (`-assembleMG`) finds neither, and
-`-checkInstall` reports which folder is used.
+The extractor works as GTDB-Tk's marker step does. It searches each marker model with
+GTDB's cutoffs (Pfam `--cut_ga`, TIGRFAM `--cut_nc`). The proteins found then compete
+against the families outside the marker sets:
 
-Each marker table has a stone, `marker_genes.sto`, recording the extractor version, the
-GTDB release and a fingerprint of the models (name, accession, length, checksum and score
-cutoffs, so the same models in either folder count as the same). A table without this stone
-(made by the former `extract_gtdb_mg.py`) or with another extractor version or other models
-is extracted again on the next run; the sample is reopened for that, and only its ContigStats
-`G` step runs again.
+- A protein keeps a TIGRFAM marker only if that marker is its best hit among all TIGRFAMs.
+- A Pfam marker whose family belongs to a Pfam clan is kept only if one of its domains
+  survives PfamScan's clan resolution. Overlapping domains of the same clan are resolved by
+  domain e-value, and nested families do not compete.
+
+This removes, for example, hslV or holB proteins that the ClpX or DnaX models also match
+(see the [benchmark](audits/2026-12-08/gtdb_marker_benchmark.md)). The libraries for this
+step always come from the `competition/` folder of `GTDBmarkerHMMs`, which
+`gtdbMarkerHMMs.pl` writes (about 700 MB):
+
+- `tigrfam.HMM`, all 4,488 TIGRFAMs;
+- `pfam_clans.hmm` and `pfam_clans.tsv`, the Pfam families of the clans that hold a Pfam
+  marker, with their clans and nested families from `Pfam-A.hmm.dat`;
+- `MANIFEST`.
+
+The installer runs `gtdbMarkerHMMs.pl`. It does nothing when the marker models and the
+competition libraries are already complete. Otherwise it takes the Pfam and TIGRFAM libraries
+of the installed GTDB-Tk data (`markers/pfam/Pfam-A.hmm`, `markers/tigrfam/tigrfam.hmm`), or
+downloads Pfam 33.1 and TIGRFAMs 15.0. `MATAF4.pl` stops at start when an assembly run
+(`-assembleMG`) finds no complete set, and `-checkInstall` reports which folders are used.
+
+Each marker table has a stone, `marker_genes.sto`. It records the extractor version, the GTDB
+release, and a fingerprint of the models and the competition libraries. The fingerprint uses
+name, accession, length, checksum and score cutoffs, so the same models in either folder count
+as the same. The stone also records how many proteins competed (`competition_proteins`) and
+how many marker assignments the competition removed (`competition_removed`). A table is
+extracted again on the next run if it has no stone (it was made by the former
+`extract_gtdb_mg.py`), another extractor version or other models. The sample is reopened for
+that, and only its ContigStats `G` step runs again. Extractor version 2 (MATAF4 4.8.0) added
+the competition, so tables from earlier versions are extracted again once.
 
 The exact `config_DB` keys required for RiboFind, functional profiling,
 MetaPhlAn 4, mOTUs 4, sylph, and Protal are listed in the

@@ -1,0 +1,2 @@
+FP_absent (116): <1.1x cutoff: 37, <1.25x cutoff: 28, <1.5x cutoff: 9, <2x cutoff: 23, <infx cutoff: 19
+FP_extra (346): <1.1x cutoff: 163, <1.25x cutoff: 163, <1.5x cutoff: 3, <2x cutoff: 12, <infx cutoff: 5

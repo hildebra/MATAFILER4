@@ -147,8 +147,11 @@ sub checkDatabaseVersions{
 		print "   WARNING: GTDB marker HMMs: $markerHMMs->{error}. Runs with an assembly stop until they are installed.\n"
 			. Mods::MarkerGenes::gtdb_marker_install_hint();
 	} else {
+		my $comp = $markerHMMs->{competition};
 		print "   GTDB marker HMMs: " . scalar(keys %{$markerHMMs->{files}}) . " models in $markerHMMs->{root} ($markerHMMs->{source}"
-			. ($markerHMMs->{release} ? ", $markerHMMs->{release}" : "") . ")\n";
+			. ($markerHMMs->{release} ? ", $markerHMMs->{release}" : "") . "); competition: "
+			. ($comp->{info}{tigrfam_models} // '?') . " TIGRFAMs, " . ($comp->{info}{pfam_models} // '?')
+			. " Pfam clan families in $comp->{dir}\n";
 	}
 }
 

@@ -160,7 +160,7 @@ Common files include:
 | `Coverage.window` | Coverage in windows across contigs. |
 | `GeneStats.txt` | Summary statistics for predicted genes. |
 | `FMG` | Forty universal marker genes used in several MATAFILER routines (fetchMG): `FMGids.txt` (protein and COG) and the stone `FMG.sto`. |
-| `GTDBmg` | GTDB bac120/ar53 marker genes: `marker_genes_meta.tsv` (protein, marker, `BAC`/`AR`/`BOTH`, e-value, bitscore; the best Pfam and the best TIGRFAM marker of each protein) and the stone `marker_genes.sto` (extractor version, GTDB release, model fingerprint). See [Configuration](configuration.md#gtdb-marker-hmms). |
+| `GTDBmg` | GTDB bac120/ar53 marker genes: `marker_genes_meta.tsv` (protein, marker, `BAC`/`AR`/`BOTH`, e-value, bitscore). A protein keeps its best Pfam and its best TIGRFAM marker that survive GTDB-Tk's competition against the other TIGRFAM and Pfam clan families. The stone `marker_genes.sto` records the extractor version, the GTDB release, the model fingerprint and how many assignments the competition removed. See [Configuration](configuration.md#gtdb-marker-hmms). |
 
 `FMG/`, `GTDBmg/`, the GC and k-mer files and `microsat.txt` belong to the assembly and sit in the
 assembly's `ContigStats/` (for a co-assembly, in `AssmblGrp_<group>/metag/ContigStats/`). An empty

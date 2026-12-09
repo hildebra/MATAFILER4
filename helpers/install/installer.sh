@@ -996,9 +996,11 @@ else
 	fi
 fi
 
-# GTDB marker HMMs for the marker genes of every assembly (ContigStats G). Installed
-# GTDB-Tk data holds them; otherwise MATAFILER4 cuts its own copy (GTDBmarkerHMMs) out of
-# the Pfam 33.1 and TIGRFAMs 15.0 libraries (about 370 MB of downloads, not kept).
+# GTDB marker HMMs for the marker genes of every assembly (ContigStats G), and the
+# libraries they compete with as in GTDB-Tk (all TIGRFAMs, the Pfam families of the marker
+# clans): MATAFILER4 cuts them (GTDBmarkerHMMs, about 700 MB) out of the Pfam and TIGRFAM
+# libraries of installed GTDB-Tk data, else out of Pfam 33.1 and TIGRFAMs 15.0 (about
+# 370 MB of downloads, not kept).
 if ! perl "$MFdir/helpers/install/gtdbMarkerHMMs.pl" -config "$MFdir/config.txt"; then
 	echo "WARNING: the GTDB marker HMMs could not be installed. Assemblies get no GTDB marker genes" \
 		"until 'perl $MFdir/helpers/install/gtdbMarkerHMMs.pl' succeeds." >&2

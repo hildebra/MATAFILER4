@@ -257,14 +257,15 @@ best-effort because its package metadata is hosted outside conda-forge and
 Bioconda. If that external channel is unavailable, the installer prints a
 warning and continues; rerun it later to install or update GenomeFace.
 
-6. Installs the 168 GTDB marker HMMs for the marker genes of every assembly, with
-   `helpers/install/gtdbMarkerHMMs.pl`. Installed GTDB-Tk data (`GTDBtk_DB`) already holds
-   them; otherwise the script cuts them out of the Pfam 33.1 and TIGRFAMs 15.0 libraries
-   (about 370 MB of downloads, deleted afterwards) into `GTDBmarkerHMMs`
-   (`[DBDir]/MarkerG/GTDBmarkerHMMs/`). See [Configuration](configuration.md#gtdb-marker-hmms).
-   The former `gits/XGTDB/` checkout of `extract_gtdb_mg` is no longer used; when it is
-   present, its HMM libraries are used instead of downloading them, after which it can be
-   deleted.
+6. Installs the 168 GTDB marker HMMs for the marker genes of every assembly with
+   `helpers/install/gtdbMarkerHMMs.pl`, together with the TIGRFAM and Pfam libraries that the
+   markers compete against, as in GTDB-Tk. They go into `GTDBmarkerHMMs`
+   (`[DBDir]/MarkerG/GTDBmarkerHMMs/`, about 700 MB). The script takes them from the Pfam and
+   TIGRFAM libraries of installed GTDB-Tk data (`GTDBtk_DB`). Without GTDB-Tk data, it
+   downloads Pfam 33.1 and TIGRFAMs 15.0 (about 370 MB, deleted afterwards). See
+   [Configuration](configuration.md#gtdb-marker-hmms). The former `gits/XGTDB/` checkout of
+   `extract_gtdb_mg` is no longer used. When it is present and there is no GTDB-Tk data, its
+   HMM libraries are used instead of downloading them; it can be deleted afterwards.
 7. Downloads selected databases where possible, to the locations `config.txt` gives
    for them (the same config keys the pipeline reads, by default under `DBDir`):
 

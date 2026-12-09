@@ -47,33 +47,54 @@ sub read_file {
 
 sub exe { write_file(@_); chmod 0755, $_[0]; }
 
-# marker HMMs in MATAFILER4's own layout (header fields only)
+# marker HMMs in MATAFILER4's own layout (header fields only), with competition libraries:
+# all TIGRFAM markers, and the Pfam marker PF00380.20 alone in its clan
 my $hmmDir = "$tmp/GTDBmarkerHMMs";
+my $hmm = sub {
+	my ($id) = @_;
+	return "HMMER3/f\nNAME  $id\nACC   $id\nLENG  100\nCKSUM " . unpack('%32C*', $id) . "\nHMM  A\n//\n";
+};
 for my $id (keys %{$markers}) {
 	my $db = $markers->{$id}{db};
 	make_path("$hmmDir/$db");
-	write_file("$hmmDir/$db/$id." . ($db eq 'pfam' ? 'hmm' : 'HMM'),
-		"HMMER3/f\nNAME  $id\nACC   $id\nLENG  100\nCKSUM " . unpack('%32C*', $id) . "\nHMM  A\n//\n");
+	write_file("$hmmDir/$db/$id." . ($db eq 'pfam' ? 'hmm' : 'HMM'), $hmm->($id));
 }
 write_file("$hmmDir/VERSION", "release=Pfam33.1+TIGRFAMs15.0\n");
+make_path("$hmmDir/competition");
+write_file("$hmmDir/competition/tigrfam.HMM",
+	join('', map { $hmm->($_) } sort grep { $markers->{$_}{db} eq 'tigrfam' } keys %{$markers}));
+write_file("$hmmDir/competition/pfam_clans.hmm", $hmm->('PF00380.20'));
+write_file("$hmmDir/competition/pfam_clans.tsv", "#name\taccession\tclan\tnested\nPF00380.20\tPF00380.20\tCL0001\t\n");
+write_file("$hmmDir/competition/MANIFEST", "format\t1\n");
 
-# stand-ins: hmmsearch (a protein hits the markers in its FASTA description) and mreps
+# stand-ins: hmmsearch (a protein hits the models of the HMM file that its FASTA
+# description lists) and mreps
 make_path("$tmp/bin");
 exe("$tmp/bin/hmmsearch", <<'STANDIN');
 #!/usr/bin/env perl
-my ($tbl, @pos);
+my ($tbl, $dom, @pos);
 for (my $i = 0; $i < @ARGV; $i++) {
-	if ($ARGV[$i] =~ /^(?:--tblout|-o|--cpu)$/) { $tbl = $ARGV[$i + 1] if $ARGV[$i] eq '--tblout'; $i++; next }
+	if ($ARGV[$i] =~ /^(?:--tblout|--domtblout|-o|--cpu|-Z|--domZ)$/) {
+		$tbl = $ARGV[$i + 1] if $ARGV[$i] =~ /tblout$/;
+		$dom = 1 if $ARGV[$i] eq '--domtblout';
+		$i++;
+		next;
+	}
 	next if $ARGV[$i] =~ /^--/;
 	push @pos, $ARGV[$i];
 }
-my ($id) = $pos[0] =~ m{([^/]+)\.(?:hmm|HMM)$};
+open my $h, '<', $pos[0] or die;
+my @ids = map { /^ACC\s+(\S+)/ ? $1 : () } <$h>;
+close $h;
 open my $in, '<', $pos[1] or die;
 open my $out, '>', $tbl or die;
 while (<$in>) {
 	next unless /^>(\S+)\s*(.*)/;
-	my $gene = $1;
-	print {$out} "$gene - $id - 1e-20 60 0.1\n" if grep { $_ eq $id } split /,/, $2;
+	my ($gene, %listed) = ($1, map { $_ => 1 } split /,/, $2);
+	for my $id (grep { $listed{$_} } @ids) {
+		print {$out} $dom ? "$gene - 300 $id $id 100 1e-20 60 0.1 1 1 1e-20 1e-20 60 0.1 1 100 1 100 1 100 0.9 -\n"
+			: "$gene - $id $id 1e-20 60 0.1\n";
+	}
 }
 print {$out} "# [ok]\n";
 STANDIN

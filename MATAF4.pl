@@ -326,7 +326,9 @@ sub createConsSNPandSVs;
 #       reads mobileOG-db (was ACLAME), -DiaDBs CZy dbCAN's CAZyDB.fa and its substrate table (was Cazys_2019).
 #4.7.0: 08.12.26: map lines #inputFQregex1, #inputFQregex2 and #inputFQregexSingle set the read-file patterns
 #       of the rows after them (beat -inputFQregex1/2/Single), with the same meaning as in protal 2.6.66.
-my $MATFILER_ver = "4.7.0";
+#4.8.0: 08.12.26: GTDB marker genes (ContigStats G) compete as in GTDB-Tk: TIGRFAM top hit among all TIGRFAMs,
+#       Pfam clan overlaps (gtdbMarkers.pl extractor version 2; GTDBmarkerHMMs/competition/ needed).
+my $MATFILER_ver = "4.8.0";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

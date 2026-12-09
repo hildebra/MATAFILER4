@@ -1,0 +1,43 @@
+removed assignments: 660; distinct winning families: 37
+marker	winner	n	winner description
+TIGR00382	TIGR00390	217	hslU: ATP-dependent protease HslVU, ATPase subunit | marker: clpX: ATP-dependent Clp protease, ATP-binding subunit ClpX
+TIGR02397	TIGR00678	77	holB: DNA polymerase III, delta' subunit | marker: dnaX_nterm: DNA polymerase III, subunit gamma and tau
+TIGR00431	TIGR00425	68	CBF5: putative rRNA pseudouridine synthase | marker: TruB: tRNA pseudouridine(55) synthase
+TIGR00344	TIGR03683	60	A-tRNA_syn_arch: alanine--tRNA ligase | marker: alaS: alanine--tRNA ligase
+TIGR01082	TIGR01081	51	mpl: UDP-N-acetylmuramate:L-alanyl-gamma-D-glutamyl-meso-diaminopimelate ligase | marker: murC: UDP-N-acetylmuramate--L-alanine ligase
+PF04919.13	Pfam clan competitor	38	 | marker: 
+TIGR01059	TIGR01058	23	parE_Gpos: DNA topoisomerase IV, B subunit | marker: gyrB: DNA gyrase, B subunit
+TIGR01951	TIGR00563	18	rsmB: 16S rRNA (cytosine(967)-C(5))-methyltransferase | marker: nusB: transcription antitermination factor NusB
+TIGR01146	TIGR03323	11	alt_F1F0_F1_gam: alternate F1F0 ATPase, F1 subunit gamma | marker: ATPsyn_F1gamma: ATP synthase F1, gamma subunit
+TIGR00717	TIGR00216	10	ispH_lytB: 4-hydroxy-3-methylbut-2-enyl diphosphate reductase | marker: rpsA: ribosomal protein bS1
+TIGR00442	TIGR00443	10	hisZ_biosyn_reg: ATP phosphoribosyltransferase, regulatory subunit | marker: hisS: histidine--tRNA ligase
+TIGR01039	TIGR03305	10	alt_F1F0_F1_bet: alternate F1F0 ATPase, F1 subunit beta | marker: atpD: ATP synthase F1, beta subunit
+TIGR02350	TIGR01991	9	HscA: Fe-S protein assembly chaperone HscA | marker: prok_dnaK: chaperone protein DnaK
+TIGR01046	TIGR01049	9	rpsJ_bact: ribosomal protein uS10 | marker: uS10_euk_arch: ribosomal protein uS10
+TIGR00166	TIGR00165	5	S18: ribosomal protein bS18 | marker: S6: ribosomal protein bS6
+TIGR03723	TIGR00329	4	gcp_kae1: metallohydrolase, glycoprotease/Kae1 family | marker: T6A_TsaD_YgjD: tRNA threonylcarbamoyl adenosine modification protein TsaD
+PF03726.15	Pfam clan competitor	4	 | marker: 
+TIGR02432	TIGR01203	4	HGPRTase: hypoxanthine phosphoribosyltransferase | marker: lysidine_TilS_N: tRNA(Ile)-lysidine synthetase
+TIGR01394	TIGR00490	3	aEF-2: translation elongation factor aEF-2 | marker: TypA_BipA: GTP-binding protein TypA/BipA
+TIGR00539	TIGR00538	2	hemN: oxygen-independent coproporphyrinogen III oxidase | marker: hemN_rel: putative oxygen-independent coproporphyrinogen III oxidase
+TIGR00250	TIGR00152	2	TIGR00152: dephospho-CoA kinase | marker: RNAse_H_YqgF: putative transcription antitermination factor YqgF
+TIGR00755	TIGR00010	2	TIGR00010: hydrolase, TatD family | marker: ksgA: ribosomal RNA small subunit methyltransferase A
+TIGR00065	TIGR00594	2	polc: DNA polymerase III, alpha subunit | marker: ftsZ: cell division protein FtsZ
+TIGR00090	TIGR00482	2	TIGR00482: nicotinate (nicotinamide) nucleotide adenylyltransferase | marker: rsfS_iojap_ybeB: ribosome silencing factor
+TIGR01302	TIGR01303	2	IMP_DH_rel_1: IMP dehydrogenase family protein | marker: IMP_dehydrog: inosine-5'-monophosphate dehydrogenase
+PF01025.20	Pfam clan competitor	2	 | marker: 
+TIGR03725	TIGR00150	1	T6A_YjeE: tRNA threonylcarbamoyl adenosine modification protein YjeE | marker: T6A_YeaZ: tRNA threonylcarbamoyl adenosine modification protein YeaZ
+PF01000.27	Pfam clan competitor	1	 | marker: 
+TIGR00054	TIGR02037	1	degP_htrA_DO: peptidase Do | marker: TIGR00054: RIP metalloprotease RseP
+TIGR01079	TIGR01067	1	rplN_bact: ribosomal protein uL14 | marker: rplX_bact: ribosomal protein uL24
+TIGR00435	TIGR03447	1	mycothiol_MshC: cysteine--1-D-myo-inosityl 2-amino-2-deoxy-alpha-D-glucopyranoside ligase | marker: cysS: cysteine--tRNA ligase
+TIGR01394	TIGR00484	1	EF-G: translation elongation factor G | marker: TypA_BipA: GTP-binding protein TypA/BipA
+TIGR02386	TIGR02387	1	rpoC1_cyan: DNA-directed RNA polymerase, gamma subunit | marker: rpoC_TIGR: DNA-directed RNA polymerase, beta' subunit
+TIGR00250	TIGR00005	1	rluA_subfam: pseudouridine synthase, RluA family | marker: RNAse_H_YqgF: putative transcription antitermination factor YqgF
+TIGR00020	TIGR00499	1	lysS_bact: lysine--tRNA ligase | marker: prfB: peptide chain release factor 2
+TIGR01391	TIGR01613	1	primase_Cterm: phage/plasmid primase, P4 family, C-terminal domain | marker: dnaG: DNA primase
+TIGR00059	TIGR00904	1	mreB: cell shape determining protein, MreB/Mrl family | marker: L17: ribosomal protein bL17
+PF02576.18	Pfam clan competitor	1	 | marker: 
+TIGR00043	TIGR01354	1	cyt_deam_tetra: cytidine deaminase | marker: TIGR00043: rRNA maturation RNase YbeY
+TIGR00250	TIGR00247	1	TIGR00247: conserved hypothetical protein, YceG family | marker: RNAse_H_YqgF: putative transcription antitermination factor YqgF
+TIGR00054	TIGR00225	1	prc: C-terminal processing peptidase | marker: TIGR00054: RIP metalloprotease RseP

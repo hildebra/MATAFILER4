@@ -87,7 +87,7 @@ You can also delete **all** jobs where the dependency failed, saving you a lot o
 
 **Problem:** `MATAF4.pl` stops at start with this message.
 
-**Solution:** Run `perl $MF4DIR/helpers/install/gtdbMarkerHMMs.pl` (it writes the folder of config key `GTDBmarkerHMMs`), or install the GTDB-Tk data with `get_gtdb.pl ... --tk split` and point `GTDBtk_DB` at it. See [Configuration](configuration.md#gtdb-marker-hmms).
+**Solution:** Run `perl $MF4DIR/helpers/install/gtdbMarkerHMMs.pl`. It writes the folder of config key `GTDBmarkerHMMs`: the marker models and the TIGRFAM/Pfam libraries they compete against. Since 4.8.0 this folder is needed even when the GTDB-Tk data (`GTDBtk_DB`) holds the marker models, because the competition libraries always come from it. When GTDB-Tk data is installed, the script builds the folder from the GTDB-Tk libraries without downloading. See [Configuration](configuration.md#gtdb-marker-hmms).
 
 #### Unusually high quality values
 
