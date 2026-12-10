@@ -7,6 +7,16 @@
 - **Existing runs:** rerun MATAF4; the failed samples have no stone and are called again.
 - Tests: `t/snp_consensus_readmit.t` (the directory is made before the depth file is written); `t/snp_readmit_pipe.t` now starts without a SNP directory and runs the commands through the depth file (fails on 4.2.30, passes now).
 
+## 2026-12-10 — strain_within 1.72, strain_within_2.2 0.51: Mantel tests of distance matrices against the strain phylogeny
+
+- **Problem:** MG-STK's `strainStats.R` can test external distance matrices (for example geography or diet between individuals) against each strain phylogeny with Mantel tests (`--distanceTests`), and takes the permutation counts of its tests (`--permanovaPerms`, `--mantelPerms`). The strain wrappers passed none of these, so the tests could not be run from MATAFILER4.
+- **Fix:**
+  - `strain_within.pl` and `strain_within_2.2.pl`: new options `-DistanceTests` (comma-separated matrix files), `-permanovaPerms` and `-mantelPerms`. `strain_within.pl` hands them to `strain_within_2.2.pl`, which adds them to the `strainStats.R` command. Each option is passed on only when set, so runs without them give the same command as before and still work with an MG-STK older than these options (the options need MG-STK `1bec70a`, 2026-08-14, or later).
+  - `Mods/StrainParts.pm`: `resolve_distance_matrices` checks the files when the wrappers start (missing or empty files stop the run at launch, not in the R jobs) and returns them as absolute paths, since the R jobs run elsewhere. It refuses two files that MG-STK would give the same matrix name (file name without extension, `.` → `_`), because one result would replace the other.
+- **Existing runs:** MGS with a `strainStats.output.Rds` are not analysed again; add matrices to a finished run with `strain_within_2.2.pl -redoStrainStats 1 -DistanceTests ...`.
+- Docs: `docs/flag_reference.md` (both scripts), `docs/strainwithin.md` (new step 6: file format, individual IDs, outputs, permutations).
+- Tests: `t/strain_parts.t` (paths made absolute, blank and repeated entries dropped, order kept; missing and empty files and clashing matrix names refused).
+
 ## 2026-12-09 — MATAF4 4.2.30: faster take-back of discarded alignments for the consensus SNP calls
 
 - **Problem:** to take back discarded alignments (`-SNPreadmitFilter`), the consensus SNP job sent every record of the CRAM as SAM text through `bamFilter.pl --readmit`, a single Perl process, although only the discarded (0x200) ones are tested; the retained ones were split into fields, checked and printed unchanged. Perl set the pace of the step (on a cluster: one core at ~90% for each job, the two samtools beside it at 15–45%, and 18+ minutes of Perl CPU time per sample).
