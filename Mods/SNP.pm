@@ -680,6 +680,9 @@ sub SNPconsensus_vcf{
 			my $sam2bed = getProgPaths("samcov2bed");
 			my $readmitLog = "$scope->{call_mapping}.readmit.log";
 			my $readmitted = "$scope->{call_mapping}.readmitted.bam";
+			# the depth file goes beside the VCF, whose directory a sample's first call has not made yet
+			my ($consDepthDir) = $scope->{cons_depth} =~ m{^(.+)/[^/]*$};
+			$consDepthDir //= "";
 			$scopeCmd .= "echo \"Taking back discarded alignments that pass $readmitFilter\"\n"
 				."$smtBin view -h -@ $samcores -T $refFA -f 0x200 -F 0x400 $scope->{mapping} "
 				."| $bamFilterBin --readmit $readmitFilter 2> $readmitLog "
@@ -689,6 +692,7 @@ sub SNPconsensus_vcf{
 				."| $smtBin merge -c -p -f -@ $samcores --reference $refFA -O cram -o $scope->{call_mapping} - $readmitted\n"
 				."rm -f $readmitted\n"
 				."$smtBin index -@ $samcores $scope->{call_mapping}\n"
+				.(length($consDepthDir) ? "mkdir -p $consDepthDir\n" : "")
 				."$smtBin depth --reference $refFA -aa -@ $samcores $scope->{call_mapping} | $sam2bed | "
 				.bgzfCmd($samcores)." -c > $scope->{cons_depth}.tmp\n"
 				."test -s $scope->{cons_depth}.tmp\nmv -f $scope->{cons_depth}.tmp $scope->{cons_depth}\n";

@@ -343,7 +343,9 @@ sub createConsSNPandSVs;
 #       older version, or without one, are made again (-SNPredoOutdated 1, the default; 0 keeps them).
 #4.2.30: 09.12.26: taking back discarded alignments for the consensus SNP calls is faster: only the discarded
 #       ones go through bamFilter.pl, the retained ones are merged back by samtools merge (same reads, same calls).
-my $MATFILER_ver = "4.2.30";
+#4.2.31: 10.12.26: the consensus SNP job makes the sample's SNP directory before it writes the depth of the
+#       taken-back alignments into it (a sample's first call failed: allSNP.MPI.depth.gz.tmp: No such file).
+my $MATFILER_ver = "4.2.31";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

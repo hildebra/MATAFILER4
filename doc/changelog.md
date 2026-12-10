@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-10 — MATAF4 4.2.31: consensus SNP job makes the SNP directory before the depth file
+
+- **Problem:** with discarded alignments taken back (`-SNPreadmitFilter`, since 4.2.27), the consensus SNP job writes the depth of the called reads beside the VCF (`<sample>/SNP/allSNP.<caller>.depth.gz`), but made `<sample>/SNP/` only later, before the VCF chunks were joined. A sample's first consensus call (or one after `-redoAssmblConsSNP 1` or an outdated SNP caller version had removed the SNP directory) stopped with `allSNP.MPI.depth.gz.tmp: No such file or directory`.
+- **Fix:** `Mods/SNP.pm` (`SNPconsensus_vcf`): `mkdir -p` of the depth file's directory right before `samtools depth` writes into it.
+- **Existing runs:** rerun MATAF4; the failed samples have no stone and are called again.
+- Tests: `t/snp_consensus_readmit.t` (the directory is made before the depth file is written); `t/snp_readmit_pipe.t` now starts without a SNP directory and runs the commands through the depth file (fails on 4.2.30, passes now).
+
 ## 2026-12-09 — MATAF4 4.2.30: faster take-back of discarded alignments for the consensus SNP calls
 
 - **Problem:** to take back discarded alignments (`-SNPreadmitFilter`), the consensus SNP job sent every record of the CRAM as SAM text through `bamFilter.pl --readmit`, a single Perl process, although only the discarded (0x200) ones are tested; the retained ones were split into fields, checked and printed unchanged. Perl set the pace of the step (on a cluster: one core at ~90% for each job, the two samtools beside it at 15–45%, and 18+ minutes of Perl CPU time per sample).

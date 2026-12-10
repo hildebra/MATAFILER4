@@ -20,15 +20,17 @@ sub find_tool {
 	return;
 }
 my $samtools = find_tool('samtools');
-plan skip_all => 'samtools is not installed (activate MF4 or set MF4_MAPPER_BIN)' unless $samtools;
+my $bgzip = find_tool('bgzip');
+plan skip_all => 'samtools and bgzip are not installed (activate MF4 or set MF4_MAPPER_BIN)' unless $samtools && $bgzip;
 
 my $root = tempdir(CLEANUP => 1);
-my %prog = (samtools => $samtools, bamFilter_scr => "$^X $Bin/../secScripts/assemblies/bamFilter.pl");
+my %prog = (samtools => $samtools, bamFilter_scr => "$^X $Bin/../secScripts/assemblies/bamFilter.pl",
+	samcov2bed => "$^X $Bin/../helpers/samcovToBedGraph.pl");
 my @submitted;
 {
 	*Mods::SNP::getProgPaths = sub { return $prog{$_[0]} // $_[0] };
 	*Mods::SNP::qsubSystem = sub { push @submitted, $_[1]; return ('JOB1', '') };
-	*Mods::SNP::bgzfCmd = sub { return "bgzip -@ $_[0]" };
+	*Mods::SNP::bgzfCmd = sub { return "$bgzip -@ $_[0]" };
 	*Mods::SNP::mappingRetainedBytes = sub { return 1024 * 1024 };
 }
 sub write_file {
@@ -43,7 +45,8 @@ sub samtools_out { my $out = `$samtools @_`; die "samtools @_ failed\n" if $?; r
 # and duplicates (0x400), which stay out; r2 and r6 start at the same position
 srand(7);
 my $ref = join '', map { (qw(A C G T))[int rand 4] } 1 .. 400;
-make_path("$root/assembly", "$root/S1/mapping", "$root/S1/SNP", "$root/tmp/SNP");
+# no S1/SNP: a sample's first consensus call makes it (before 4.2.31 the depth file was written before that)
+make_path("$root/assembly", "$root/S1/mapping", "$root/tmp/SNP");
 write_file("$root/assembly/contigs.fna", ">c1\n$ref\n");
 samtools_out("faidx $root/assembly/contigs.fna");
 write_file("$root/assembly/genes.gff", "x\n");
@@ -78,7 +81,7 @@ Mods::SNP::SNPconsensus_vcf({
 	STOconSNP => "$snpDir/cons.norm.stone", readmitFilter => '0.10 0.75 20 3',
 });
 is(scalar(@submitted), 1, 'one consensus job');
-my ($block) = ($submitted[0] // '') =~ /^(echo "Taking back.*?^rm -f \S+\.readmitted\.bam\n)/ms;
+my ($block) = ($submitted[0] // '') =~ /^(echo "Taking back.*?^mv -f \S+\.depth\.gz\.tmp \S+\.depth\.gz\n)/ms;
 ok(defined $block, 'the job takes back discarded alignments') or BAIL_OUT('no readmit commands in the job');
 my ($callMapping) = $block =~ /-O cram -o (\S+) - /;
 write_file("$root/readmit.sh", "set -eo pipefail\n$block");
@@ -97,5 +100,11 @@ is(scalar(grep { /^RG:Z:S1$/ } map { @$_[11 .. $#$_] } @records), 3, 'read group
 my @rg = grep { /^\@RG/ } split /\n/, samtools_out("view -H $callMapping");
 is(scalar(@rg), 1, 'one read group in the header');
 ok(!-e "$callMapping.readmitted.bam" && !-e "$callMapping.readmit.log", 'temporary files are removed');
+
+# the depth of the called reads, beside the VCF, in a SNP directory the job made itself
+my $depth = "$snpDir/allSNP.MPI.depth.gz";
+ok(-s $depth && !-e "$depth.tmp", 'the depth file is written into the new SNP directory');
+my @depthLines = split /\n/, `$bgzip -dc $depth`;
+ok(scalar(@depthLines), 'and holds the depth of the called reads');
 
 done_testing();

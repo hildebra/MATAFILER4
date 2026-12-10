@@ -84,6 +84,8 @@ like($cmd, qr{^rm -f \Q$scratch\E\.readmitted\.bam$}m, 'the taken-back alignment
 like($cmd, qr{^samtools depth --reference \S+contigs\.fna -aa -@ \d+ \Q$scratch\E \| samcov2bed \| bgzip -@ \d+ -c > \Q$consDepth\E\.tmp$}m,
 	'their read depth goes beside the VCF');
 like($cmd, qr{^mv -f \Q$consDepth\E\.tmp \Q$consDepth\E$}m, 'the depth file appears complete or not at all');
+like($cmd, qr{^mkdir -p \Q$snpDir\E\n\S+ depth }m,
+	'the SNP directory is made before the depth file is written into it (since 4.2.31)');
 unlike($cmd, qr/-C -F 0x600/, 'no plain retained-only copy when alignments are taken back');
 like($cmd, qr{vcf2fna .*-depthF \Q$consDepth\E }, 'vcf2fna reads the depth of the reads that were called');
 like($cmd, qr{vcf2fna .*-minCallDepth 1 }, '-SNPconsMinDepth 0 is read as 1: positions without reads are N');
