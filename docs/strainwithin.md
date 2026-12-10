@@ -143,6 +143,24 @@ perl "$MF4DIR/secScripts/MGS/strain_within_2.2.pl" \
 
 Use `-redoPopGenStats 1` instead to redo only population-genetic statistics. It requires `-popGenStats 1`. `-reSubmit 1` remains the broad reset: it clears all within-MGS postprocessing state and both statistics types.
 
+### 6. Test distance matrices against the strain phylogeny
+
+`-DistanceTests` takes a comma-separated list of distance matrices, for example geographic distances between participants or differences in their diet. For every MGS, MG-STK's `strainStats.R` compares each matrix with the strain phylogeny's distances in Mantel tests (Spearman and Pearson). Both `strain_within.pl` and `strain_within_2.2.pl` accept the option:
+
+```bash
+perl "$MF4DIR/secScripts/MGS/strain_within.pl" ... \
+  -DistanceTests /project/meta/geo_km.tsv,/project/meta/diet.tsv \
+  -mantelPerms 999
+```
+
+- **File format.** Each matrix is square and tab-separated, with a header row and row names in its first column. It needs at least two individuals that also occur in the tree.
+- **Individuals, not samples.** The rows and columns are individual IDs: the map's `AssmblGrps2` column, or `AssmblGrps` if there is none. For an individual with several samples in a tree, one sample is chosen at random (seed 1), and the same sample is used for every matrix of that MGS.
+- **Names.** Each matrix's results are named after its file: the file name without its extension, with `.` replaced by `_` (`geo_km.tsv` → `geo_km`). The wrappers check the files when they start, pass them on as absolute paths, and refuse two files that would get the same name.
+- **Results.** `<MGS>/within/mantel_results.tsv` (one row per matrix), the result store `strainStats.output.Rds`, and the columns `<name>.mantel.spearman.coeff`, `.spearman.pval`, `.pearson.coeff` and `.pearson.pval` in the strain statistics.
+- **Permutations.** `-mantelPerms` sets the permutations of these Mantel tests and of the Mantel tests of the `-DiscTests` variables. `-permanovaPerms` sets those of the PERMANOVA (`-DiscTests`) and phylogenetic-signal (`-ContTests`) tests. If an option is not given (or is `0`), MG-STK's default applies: 9999 for PERMANOVA, and the PERMANOVA count for Mantel.
+- **MG-STK version.** These three options need an MG-STK from 14 August 2026 or later (commit `1bec70a`). The wrappers pass an option on only when it is set, so runs without them also work with older MG-STK versions.
+- **Existing results.** MGS that already have `strainStats.output.Rds` are not analysed again. To add matrices to a finished run, call `strain_within_2.2.pl` as in step 5 with `-redoStrainStats 1 -DistanceTests ...`.
+
 ## Reading the recovery and sample reports
 
 The unit of recovery is a **sample–MGS pair**: SNP-consensus gene sequences from one metagenomic sample assigned to one MGS. An MGS can have many such pairs, and one sample can contribute to many MGS. These observations are not assembled MAGs or SemiBin bins. A **locus** is a selected gene/locus group; counts across pairs are sample–locus observations, not unique catalogue genes.
@@ -195,7 +213,7 @@ This is a task-oriented summary. See the [complete `strain_within.pl` flag refer
 | Sparse placement | `-placeOnBackbone`, `-strictBackboneFraction`, `-placementGenesPerSpecies`, `-placementRelativeNTFraction`, `-placementNTfiltCount`, `-placementMinOverlap`, `-epaThreads` | Optional EPA-ng placement controls. Off by default; enable with `-placeOnBackbone 1`. When disabled, all other options in this group are inactive. |
 | Mosaic/outgroups | `-mosaicLoci`, `-mosaicMGS`, `-prepareMosaicLoci`, `-outgroupCoreMinLoci`, `-preferredCoreGenes` | Manage Mosaic discovery and choose broadly supported outgroup loci. |
 | Tree resources | `-maxCores`, `-selfMemGb`, `-mosaicMemGb`, `-treeOOMMaxMemGB`, `-rateMergePartitions` | Set scheduler and tree-inference resources. |
-| Downstream analyses | `-popGenStats`, `-popGenCategory`, `-popGenStrictOutgroup`, `-popGenGeneticCode`, `-popGenCodonStart`, `-popGenSeed`, `-individualVar`, `-DiscTests`, `-ContTests` | Forward population-genetic and association-analysis configuration to postprocessing. |
+| Downstream analyses | `-popGenStats`, `-popGenCategory`, `-popGenStrictOutgroup`, `-popGenGeneticCode`, `-popGenCodonStart`, `-popGenSeed`, `-individualVar`, `-DiscTests`, `-ContTests`, `-DistanceTests`, `-permanovaPerms`, `-mantelPerms` | Forward population-genetic and association-analysis configuration to postprocessing. |
 
 The `-redo` values are deliberately short: `-redo tree` deletes and rebuilds tree-stage outputs while reusing complete inputs, `-redo input` rebuilds missing or incomplete strain inputs and their dependent trees, and `-redo all` deletes and rebuilds all strain inputs and trees for the selected MGS. The default is `-redo none`. Combine a redo with `-MGSsubset` to restrict it to explicit MGS identifiers.
 
@@ -217,12 +235,15 @@ This table covers the options normally used for restarts and analysis. See the [
 | `-redoStrainStats` | `0` | Redo only `strainStats`, its combined overview, and dependent network/treeWAS/figure checkpoints. |
 | `-redoPopGenStats` | `0` | Redo only `PopGenStats` stores and population summaries; requires `-popGenStats 1`. |
 | `-individualVar`, `-familyVar`, `-groupStabilityVars`, `-DiscTests`, `-ContTests` | empty except `individualVar=AssmblGrps` | Metadata columns used by population genetics, stability, and association analyses. |
+| `-DistanceTests` | empty | Distance matrices tested against each strain phylogeny with Mantel tests; see [step 6](#6-test-distance-matrices-against-the-strain-phylogeny). |
+| `-permanovaPerms`, `-mantelPerms` | MG-STK default | Permutations of the PERMANOVA/phylogenetic-signal tests and of the Mantel tests. |
 
 ## Outputs to review
 
 - `<FMGdir>/Results/strainStats.tsv`: combined strain-statistics overview.
 - `<FMGdir>/Results/popGenStats.tsv` and `popGenStats.subsamples.tsv`: population-genetic overviews when enabled.
 - `<MGS>/within/strainStats.output.Rds` and `popGenStats.output.Rds`: durable per-MGS result stores.
+- `<MGS>/within/mantel_results.tsv`: Mantel tests of the `-DistanceTests` matrices against the strain phylogeny, when given.
 - `<MGS>/phylo/gene_length_filter.samples.tsv`: per-sample counts and gene lists for both length gates and MSA recovery.
 - `<MGS>/phylo/final_alignment_sample_qc.tsv`: exact per-sample informative loci/positions after final locus and overlap QC, the applied relative/absolute thresholds, and whether the sample was retained, excluded, or deferred to backbone placement.
 - `<MGS>/phylo/post_alignment_sequence_outliers.tsv`: per-sample/per-locus MSAfix divergence decisions, including isolated records that were masked and larger divergent groups retained by the anti-clade safeguard.

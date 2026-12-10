@@ -15,8 +15,11 @@ use Mods::StrainParts qw(
 	balance_assembly_groups choose_auto_worker_count choose_tree_core_count exact_worker_parts write_split_generation write_worker_completion
 	split_generation_complete clear_split_generation
 	resolve_fasta_artifact append_fasta_records_atomic
-	sort_fasta_by_locus
+	sort_fasta_by_locus resolve_distance_matrices
 );
+use Cwd qw(getcwd);
+use File::Basename qw(basename dirname);
+use File::Path qw(make_path);
 
 is(choose_tree_core_count(3, 45), 4,
 	'small accepted strain trees retain the historical four-core floor');
@@ -188,5 +191,55 @@ is($sorted_contents,
 	. ">sampleC|COG1|gene2\nGG\nGG\n"
 	. ">sampleB|COG2|gene9\nCCCC\n",
 	'FASTA records sort by eggNOG, gene-catalogue ID, then sample without changing multiline sequences');
+
+# Distance matrices for MG-STK's Mantel tests (-DistanceTests).
+{
+	my $distDir = tempdir(CLEANUP => 1);
+	my $matrix = "\tP1\tP2\nP1\t0\t3.5\nP2\t3.5\t0\n";
+	my $put = sub {
+		my ($relative, $content) = @_;
+		my $path = File::Spec->catfile($distDir, $relative);
+		make_path(dirname($path));
+		open my $out, '>', $path or die "Cannot write $path: $!";
+		print {$out} $content;
+		close $out or die "Cannot close $path: $!";
+		return $path;
+	};
+	my $geo = $put->('geo.tsv', $matrix);
+	my $soil = $put->('soil.tsv', $matrix);
+	$put->('d2/geo.txt', $matrix);
+	$put->('a.b.tsv', $matrix);
+	$put->('a_b.tsv', $matrix);
+	$put->('empty.tsv', '');
+
+	is_deeply([resolve_distance_matrices('')], [], 'no distance matrices for an empty list');
+	is_deeply([resolve_distance_matrices(undef)], [], 'no distance matrices when the option is not given');
+
+	my $cwd = getcwd();
+	chdir $distDir or die "Cannot enter $distDir: $!";
+	my @resolved = eval { resolve_distance_matrices(' geo.tsv ,, soil.tsv,geo.tsv') };
+	my $error = $@;
+	chdir $cwd or die "Cannot return to $cwd: $!";
+	is($error, '', 'relative distance-matrix paths resolve');
+	is(scalar(@resolved), 2, 'blank entries and a repeated file are dropped');
+	ok(!grep({ !File::Spec->file_name_is_absolute($_) } @resolved),
+		'distance matrices are returned as absolute paths for the R jobs');
+	is_deeply([map { basename($_) } @resolved], ['geo.tsv', 'soil.tsv'],
+		'distance matrices keep their order');
+
+	my $refused = sub {
+		my ($list, $pattern, $name) = @_;
+		my $ok = eval { resolve_distance_matrices($list); 1 };
+		ok(!$ok && $@ =~ $pattern, $name) or diag($@ || 'no error');
+	};
+	$refused->(File::Spec->catfile($distDir, 'missing.tsv'),
+		qr/missing\.tsv does not exist/, 'a missing distance matrix is refused');
+	$refused->(File::Spec->catfile($distDir, 'empty.tsv'),
+		qr/empty\.tsv is empty/, 'an empty distance matrix is refused');
+	$refused->(join(',', $geo, File::Spec->catfile($distDir, 'd2', 'geo.txt')),
+		qr/both be named 'geo'/, 'two matrices that differ only in folder and extension are refused');
+	$refused->(join(',', map { File::Spec->catfile($distDir, $_) } qw(a.b.tsv a_b.tsv)),
+		qr/both be named 'a_b'/, 'MG-STK replaces dots by underscores in matrix names');
+}
 
 done_testing();

@@ -36,6 +36,7 @@ use Mods::StrainQC qw(breakpoint_gene_mask abundance_pattern_mask);
 use Mods::StrainParts qw(
 	balance_assembly_groups choose_auto_worker_count choose_tree_core_count exact_worker_parts write_split_generation write_worker_completion
 	split_generation_complete clear_split_generation
+	resolve_distance_matrices
 );
 use Mods::SlurmAccounting qw(
 	slurm_tree_memory_summary format_slurm_tree_memory_summary
@@ -334,7 +335,8 @@ my $completionMessage = "";
 #1.70: -minSNPDepth 3 by default (was 2); consensus genes are rebuilt with the depth file MATAFILER writes
 #      beside the VCF (allSNP.<caller>.depth.gz) when its SNP step took back discarded alignments
 #1.71: -minSNPDepth 2 by default again
-my $version = "1.71";
+#1.72: -DistanceTests, -permanovaPerms and -mantelPerms are passed to MG-STK strainStats.R (Mantel tests of distance matrices against the strain phylogeny)
+my $version = "1.72";
 
 
 my $cmdCall = join(" ", $0, @ARGV) . "\n";
@@ -525,6 +527,8 @@ my $popGenCategory = ""; #map columns grouping the population statistics
 my $contTests = ""; my $discTests = ""; #stat tests to be given to strain_within_2.2.pl
 my $familyVar = ""; my $groupStabilityVars = "";
 my $individualVar = "AssmblGrps";
+my $distanceTests = ""; #comma-separated distance matrices for Mantel tests (strainStats.R --distanceTests)
+my $permanovaPerms = 0; my $mantelPerms = 0; #0: MG-STK default
 
 #SNP calling
 my $minSNPDepth = 2; #2 again since 1.71 (3 in 1.70): 3 called a quarter fewer positions at 2-5x read depth
@@ -742,6 +746,9 @@ GetOptions(
 	"familyVar=s"      => \$familyVar, #column name in metadata containing family id
 	"groupStabilityVars=s"      => \$groupStabilityVars, #column names of categories used for calculation of resilience and persistence
 	"individualVar=s" => \$individualVar, #sample ID column used by population-genetics and treeWAS analyses
+	"DistanceTests=s" => \$distanceTests, #distance matrices (individual x individual) tested against the strain phylogeny
+	"permanovaPerms=i" => \$permanovaPerms,
+	"mantelPerms=i" => \$mantelPerms,
 	
 	#SNP calling
 	"SNPcaller=s"    => \$SNPcaller,
@@ -977,6 +984,9 @@ die "-popGenGeneticCode must be positive, -popGenCodonStart must be 1, 2, or 3, 
 		&& $popGenSeed >= 0;
 die "-popGenCategory requires -popGenStats 1\n" if length($popGenCategory) && !$doPopGenStats;
 die "-individualVar must not be empty\n" unless length($individualVar);
+die "-permanovaPerms and -mantelPerms must not be negative\n" if $permanovaPerms < 0 || $mantelPerms < 0;
+#checked here, so a missing or ambiguous matrix stops the run at launch, not in the R jobs
+my @distanceMatrices = resolve_distance_matrices($distanceTests);
 if (!$subJob && $doPopGenStats && $rmMSA) {
 	warn "Population genetics requires per-locus nucleotide MSAs; overriding -rmMSA 1 to -rmMSA 0\n";
 	$rmMSA = 0;
@@ -2802,6 +2812,9 @@ my $strain2Scr = getProgPaths("MGS_strain2_scr");
 
 my $nxtCmd = "$strain2Scr -GCd ".shellQuote($GCd)." -FMGdir ".shellQuote($outD)." -MGSmatrix ".shellQuote($MGSabundance)." -cores 4 -DiscTests ".shellQuote($discTests)." -ContTests ".shellQuote($contTests)." -familyVar ".shellQuote($familyVar)." -groupStabilityVars ".shellQuote($groupStabilityVars)." -individualVar ".shellQuote($individualVar)." ";
 $nxtCmd .= "-MGSphylo ".shellQuote($treeFile)." " if $treeFile ne "";
+$nxtCmd .= "-DistanceTests ".shellQuote(join(",", @distanceMatrices))." " if @distanceMatrices;
+$nxtCmd .= "-permanovaPerms $permanovaPerms " if $permanovaPerms;
+$nxtCmd .= "-mantelPerms $mantelPerms " if $mantelPerms;
 $nxtCmd .= "-popGenStats $doPopGenStats -popGenStrictOutgroup $popGenStrictOutgroup "
 	."-popGenGeneticCode $popGenGeneticCode -popGenCodonStart $popGenCodonStart "
 	."-popGenSeed $popGenSeed -popGenLegacyTextOutput $popGenLegacyTextOutput ";
@@ -4903,6 +4916,9 @@ sub prepRun{
 		print "familyVar=$familyVar\n" unless ($familyVar eq "");
 		
 		print "groupStabilityVars=$groupStabilityVars\n" unless ($groupStabilityVars eq "");
+		print "DistanceTests=".join(",", @distanceMatrices)."\n" if @distanceMatrices;
+		print "permanovaPerms=$permanovaPerms\n" if $permanovaPerms;
+		print "mantelPerms=$mantelPerms\n" if $mantelPerms;
 		print "MSAaligner: $MSAprog, tree GenesPerSpecies: $GenesPerSpecies, "
 			."GeneLengthMin: $GeneLengthMin, GeneLengthIncludeMin: $GeneLengthIncludeMin, "
 			."tree relativeNTFraction: $relativeNTFraction, "
