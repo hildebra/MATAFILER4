@@ -4,7 +4,8 @@ use strict;
 use warnings;
 
 use Exporter qw(import);
-use File::Basename qw(dirname);
+use Cwd qw(abs_path);
+use File::Basename qw(basename dirname);
 use File::Glob qw(bsd_glob);
 use File::Path qw(make_path);
 use Mods::GenoMetaAss qw(gzipopen gzipwrite);
@@ -19,6 +20,7 @@ our @EXPORT_OK = qw(
 	resolve_fasta_artifact
 	append_fasta_records_atomic
 	sort_fasta_by_locus
+	resolve_distance_matrices
 );
 
 sub choose_tree_core_count {
@@ -201,6 +203,33 @@ sub clear_split_generation {
 		unlink $path or die "Cannot remove split-generation state $path: $!\n"
 			if -f $path || -l $path;
 	}
+}
+
+# Distance matrices for MG-STK's Mantel tests (strainStats.R --distanceTests).
+# Takes the comma-separated list given on the command line and returns the
+# files as absolute paths, because the R jobs run from another directory.
+# MG-STK names each matrix after its file (tools::file_path_sans_ext of the
+# basename, '.' -> '_') and keys its results by that name, so two files with
+# the same name would silently replace each other: that is refused here.
+sub resolve_distance_matrices {
+	my ($list) = @_;
+	return () unless defined($list);
+	my @paths;
+	my %fileForName;
+	for my $file (grep { length } map { s/^\s+|\s+$//gr } split /,/, $list) {
+		die "Distance matrix $file does not exist or is not a file\n" unless -f $file;
+		die "Distance matrix $file is empty\n" unless -s $file;
+		die "Distance matrix $file is not readable\n" unless -r $file;
+		my $path = abs_path($file);
+		my $name = basename($path) =~ s/([^.]+)\.[[:alnum:]]+$/$1/r =~ tr/./_/r;
+		die "Distance matrices $fileForName{$name} and $path would both be named '$name' "
+			."in the strainStats results; rename one of them\n"
+			if exists($fileForName{$name}) && $fileForName{$name} ne $path;
+		next if exists $fileForName{$name};
+		$fileForName{$name} = $path;
+		push @paths, $path;
+	}
+	return @paths;
 }
 
 sub resolve_fasta_artifact {

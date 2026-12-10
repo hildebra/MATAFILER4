@@ -665,6 +665,9 @@ The parent canonicalizes all unlimited extraction spellings to `-maxGenes 0` whe
 | `-familyVar` | string | `""` | stable | Metadata column containing family identifiers. |
 | `-groupStabilityVars` | string | `""` | stable | Metadata columns used for resilience/persistence calculations. |
 | `-individualVar` | string | `AssmblGrps` | stable | Metadata column containing individual identifiers. |
+| `-DistanceTests` | string | `""` | stable | Comma-separated distance-matrix files, each tested against the strain phylogeny with Mantel tests (Spearman and Pearson; MG-STK `strainStats.R --distanceTests`). Each file is a square tab-separated matrix with a header row and row names, labelled by individual (the map's `AssmblGrps2`, else `AssmblGrps`). Files are checked at launch and passed on as absolute paths; two files whose names differ only in their extension, or in `.` against `_`, are refused because their results would share a name. |
+| `-permanovaPerms` | integer | `0` | stable | Permutations of the PERMANOVA tests (`-DiscTests`) and phylogenetic-signal tests (`-ContTests`). `0`: MG-STK's default (9999). |
+| `-mantelPerms` | integer | `0` | stable | Permutations of the Mantel tests (`-DiscTests` variables and `-DistanceTests`). `0`: MG-STK's default (the PERMANOVA count). |
 
 ## strain_within_2.2.pl
 
@@ -704,6 +707,9 @@ Within-MGS postprocessing, strain statistics and population-genetic analysis. It
 | `-familyVar` | string | `""` | stable | Metadata column containing family identifiers. |
 | `-groupStabilityVars` | string | `""` | stable | Metadata columns used for resilience/persistence calculations. |
 | `-individualVar` | string | `AssmblGrps` | stable | Metadata column containing individual identifiers. |
+| `-DistanceTests` | string | `""` | stable | Comma-separated distance-matrix files, each tested against the strain phylogeny with Mantel tests (Spearman and Pearson; MG-STK `strainStats.R --distanceTests`). Each file is a square tab-separated matrix with a header row and row names, labelled by individual (the map's `AssmblGrps2`, else `AssmblGrps`). Files are checked at launch and passed on as absolute paths; two files whose names differ only in their extension, or in `.` against `_`, are refused because their results would share a name. |
+| `-permanovaPerms` | integer | `0` | stable | Permutations of the PERMANOVA tests (`-DiscTests`) and phylogenetic-signal tests (`-ContTests`). `0`: MG-STK's default (9999). |
+| `-mantelPerms` | integer | `0` | stable | Permutations of the Mantel tests (`-DiscTests` variables and `-DistanceTests`). `0`: MG-STK's default (the PERMANOVA count). |
 
 ## buildTree5.pl
 

@@ -15,6 +15,7 @@ use Mods::FlagReference qw(printFlagHelp helpRequested);
 use Mods::geneCat qw(readGene2tax createGene2MGS);
 use Mods::TamocFunc qw ( getFileStr );
 use Mods::CatalogPaths qw(resolve_catalog_maps);
+use Mods::StrainParts qw(resolve_distance_matrices);
 use File::Path qw(make_path remove_tree);
 use File::Basename qw(dirname);
 use Text::ParseWords qw(shellwords);
@@ -36,7 +37,7 @@ sub mgsTreeOutgroup;
 
 #declared here (not next to the changelog) so -help can report it before the
 #first getProgPaths() below needs a site config; keep it in sync with that list
-our $version = 0.50;
+our $version = 0.51;
 
 #-help is answered from docs/flag_reference.md, without a site config
 if (helpRequested(@ARGV)) {
@@ -90,6 +91,7 @@ if (defined($configuredMaxMF4mem) && $configuredMaxMF4mem =~ /^([0-9]+(?:\.[0-9]
 #.48: raise the PopGenStats memory request and add -popGenCategory for its sample groupings
 #.49: make PopGenStats opt-in so ordinary runs only produce strainStats
 #.50: follow MG-STK's Results directory contract for combined and downstream outputs
+#.51: forward -DistanceTests, -permanovaPerms and -mantelPerms to strainStats.R (Mantel tests of distance matrices)
 #$version is declared near the top of this file so -help can print it
 
 my $rewriteRanalysis = 0; my $doSubmit = 1;
@@ -108,6 +110,8 @@ my $popGenLegacyTextOutput = 0;
 
 my $DiscTests =""; my $ContTests = "";
 my $familyVar = ""; my $groupStabilityVars = "";
+my $distanceTests = ""; #comma-separated distance matrices for Mantel tests (strainStats.R --distanceTests)
+my $permanovaPerms = 0; my $mantelPerms = 0; #0: MG-STK default
 my $GCd = "";#$ARGV[0];
 my $nCore = 4;#$ARGV[4];
 my $nCoreHeavy = 12;
@@ -156,6 +160,9 @@ GetOptions(
 	"familyVar=s"      => \$familyVar, #column name in metadata containing family id
 	"groupStabilityVars=s"      => \$groupStabilityVars, #column names of categories used for calculation of resilience and persistence
 	"individualVar=s"      => \$individualVar, #column name specifying individual IDs, AssmblGrps by default
+	"DistanceTests=s" => \$distanceTests, #distance matrices (individual x individual) tested against the strain phylogeny
+	"permanovaPerms=i" => \$permanovaPerms,
+	"mantelPerms=i" => \$mantelPerms,
 	"qsubSystem=s"    => \$qsubSystem, #optional queue backend override; dry runs default to bash
 	"MGSphylo=s"       => \$MGSphylo, #source MGS tree used by strain_within to choose fallback outgroups
 ) or die "Invalid strain_within_2.2.pl options\n";
@@ -180,6 +187,8 @@ die "-popGenGeneticCode must be positive, -popGenCodonStart must be 1, 2, or 3, 
 $FMGpD =~ s{/+$}{} unless $FMGpD eq "/";
 die "-MGSphylo does not exist or is empty: $MGSphylo\n"
 	if length($MGSphylo) && !-s $MGSphylo;
+die "-permanovaPerms and -mantelPerms must not be negative\n" if $permanovaPerms < 0 || $mantelPerms < 0;
+my @distanceMatrices = resolve_distance_matrices($distanceTests);
 
 
 my $cpDir = "";#$GCd/MGS/R_analysis/";
@@ -229,7 +238,10 @@ print "Metadata: individual=" . ($individualVar || "<none>")
 	. "; family=" . ($familyVar || "<none>")
 	. "; stability groups=" . ($groupStabilityVars || "<none>") . "\n";
 print "Association tests: discrete=" . ($DiscTests || "<none>")
-	. "; continuous=" . ($ContTests || "<none>") . "\n";
+	. "; continuous=" . ($ContTests || "<none>")
+	. "; distance matrices=" . (@distanceMatrices ? join(",", @distanceMatrices) : "<none>")
+	. "; permutations: PERMANOVA=" . ($permanovaPerms || "MG-STK default")
+	. ", Mantel=" . ($mantelPerms || "MG-STK default") . "\n";
 print "Population genetics: " . ($doPopGenStats
 	? "enabled (subsamples: ".($popGenSubsample || "<none>")."; seed=$popGenSeed; genetic code=$popGenGeneticCode; codon start=$popGenCodonStart; strict outgroup=$popGenStrictOutgroup; categories: ".($popGenCategory || "<none>").")"
 	: "disabled") . "\n";
@@ -523,8 +535,13 @@ foreach my $d (@k2d){#loop over MGS intra-phylo dirs, submit R analysis
 		$cmd .= "if ! test -s ".shellQuote($analysisStore)."; then\n";
 		$cmd .= "rm -f ".join(" ", map { shellQuote($_) } ($analysisLog, $analysisReport, $analysisStore))."\n";
 		$cmd .= "echo ".shellQuote("Starting strainStats for $d with $jobCores core(s)")."\n";
+		my $strainStatsCommand = "$strainStatsR --path ".shellQuote($destD)." --tree ".shellQuote("../phylo/$defTree")." --taxN ".shellQuote($d)." $OGstr --map ".shellQuote($refMap)." --metagStats ".shellQuote($MGstats)." --abMat ".shellQuote($abMatrix)." --ncore $jobCores --siteMode 1 --MFDir ".shellQuote($MGSTKdir)." --wrColNms $wrHead --discPermTests ".shellQuote($DiscTests)." --contPermTests ".shellQuote($ContTests)." --familyCol ".shellQuote($familyVar)." --groupStabilityVars ".shellQuote($groupStabilityVars);
+		# Passed only when set: an MG-STK older than these options rejects them.
+		$strainStatsCommand .= " --distanceTests ".shellQuote(join(",", @distanceMatrices)) if @distanceMatrices;
+		$strainStatsCommand .= " --permanovaPerms $permanovaPerms" if $permanovaPerms;
+		$strainStatsCommand .= " --mantelPerms $mantelPerms" if $mantelPerms;
 		$cmd .= $isolatedAnalysisBlock->(
-			"$strainStatsR --path ".shellQuote($destD)." --tree ".shellQuote("../phylo/$defTree")." --taxN ".shellQuote($d)." $OGstr --map ".shellQuote($refMap)." --metagStats ".shellQuote($MGstats)." --abMat ".shellQuote($abMatrix)." --ncore $jobCores --siteMode 1 --MFDir ".shellQuote($MGSTKdir)." --wrColNms $wrHead --discPermTests ".shellQuote($DiscTests)." --contPermTests ".shellQuote($ContTests)." --familyCol ".shellQuote($familyVar)." --groupStabilityVars ".shellQuote($groupStabilityVars)." > ".shellQuote($analysisLog)."\n",
+			"$strainStatsCommand > ".shellQuote($analysisLog)."\n",
 			$analysisStore, "strainStats for $d", $analysisLog);
 		$cmd .= "fi\n";
 		$batchStores->{$d} = $analysisStore;
