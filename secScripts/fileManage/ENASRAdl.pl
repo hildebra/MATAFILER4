@@ -38,7 +38,7 @@ setConfigFile($opt{config})
 if ($opt{help}) {
 	print <<'USAGE';
 Usage:
-  ENASRAdl.pl --provider ena|sra --accession ID[,ID...]
+  ENASRAdl.pl --provider ena|sra|gsa --accession ID[,ID...]
                --output-dir DIR --metadata-out FILE [--threads N]
                [--config MATAFILER_CONFIG]
                [--exclude-strategy LIST] [--library-strategy LIST]
@@ -56,8 +56,13 @@ would select nothing.
 
 ENA downloads use the ENA Portal API and verify archive-supplied byte counts
 and MD5 checksums. SRA downloads use NCBI prefetch, vdb-validate and
-fasterq-dump. Every gzip FASTQ is decompressed and structurally validated
-before an atomic completion manifest is published.
+fasterq-dump. GSA (CNCB-NGDC Genome Sequence Archive) downloads take a
+project (CRA000000) or runs of a project (CRA000000/CRR000000); the files
+and their MD5 checksums come from the project's md5sum.txt on
+download.cncb.ac.cn. GSA gives no platform or library strategy there, so
+the strategy filters do not apply to it and SeqTech defaults to illumina.
+Every gzip FASTQ is decompressed and structurally validated before an
+atomic completion manifest is published.
 USAGE
 	exit 0;
 }
@@ -67,8 +72,8 @@ for my $required (qw(provider accession output_dir metadata_out)) {
 		unless defined($opt{$required}) && $opt{$required} ne '';
 }
 $opt{provider} = lc $opt{provider};
-die "--provider must be 'ena' or 'sra'\n"
-	unless $opt{provider} eq 'ena' || $opt{provider} eq 'sra';
+die "--provider must be 'ena', 'sra' or 'gsa'\n"
+	unless $opt{provider} =~ /^(?:ena|sra|gsa)$/;
 die "--threads must be a positive integer\n"
 	unless $opt{threads} =~ /^\d+$/ && $opt{threads} > 0;
 die "--retries must be a positive integer\n"
@@ -79,9 +84,12 @@ sub normalise_accessions {
 	my @ids = grep { length } split /[\s,;]+/, $value;
 	die "No archive accessions were supplied\n" unless @ids;
 	my %seen;
+	# GSA runs are named with their project: CRA000000/CRR000000
+	my $part = qr/[A-Za-z0-9][A-Za-z0-9_.-]*/;
+	my $allowed = $opt{provider} eq 'gsa' ? qr{^$part(?:/$part)?$} : qr{^$part$};
 	for my $id (@ids) {
 		die "Unsafe or unsupported accession '$id'\n"
-			unless $id =~ /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+			unless $id =~ $allowed;
 	}
 	return [grep { !$seen{$_}++ } @ids];
 }
@@ -257,8 +265,11 @@ sub fetch_url {
 	my ($url, $destination) = @_;
 	my $temporary = "$destination.part.$$";
 	unlink $temporary if -e $temporary;
+	# GSA's download host refuses or resets a share of connections at random;
+	# wget retries a refused connection only with --retry-connrefused.
 	run_checked(
 		wget_tool(), '--quiet', '--https-only', '--tries', $opt{retries},
+		'--retry-connrefused', '--waitretry', '10',
 		'--timeout', '60', '--output-document', $temporary, $url,
 	);
 	die "Download produced an empty file: $url\n" unless -s $temporary;
@@ -295,6 +306,39 @@ sub ena_role {
 	return 'r1' if $index == 0 && $count == 2;
 	return 'r2' if $index == 1 && $count == 2;
 	return 'single';
+}
+
+# Downloads one manifest file unless a valid copy is already in place, then
+# checks it against the archive's MD5 (and byte count, where the archive
+# gives one) and validates the FASTQ records. Files without an archive byte
+# count record the size of the validated download.
+sub obtain_record {
+	my ($record, $archive) = @_;
+	my $filename = $record->{filename};
+	my $destination = File::Spec->catfile($opt{output_dir}, $filename);
+	if (!validate_record($record, $opt{output_dir})) {
+		unlink $destination if -e $destination;
+		my $last_error = '';
+		for my $attempt (1 .. $opt{retries}) {
+			my $ok = eval {
+				fetch_url($record->{url}, $destination);
+				die "$archive byte-count mismatch for $filename\n"
+					if defined($record->{bytes})
+						&& -s $destination != $record->{bytes};
+				die "$archive MD5 mismatch for $filename\n"
+					unless lc(md5_file($destination)) eq $record->{md5};
+				$record->{records} = validate_fastq($destination);
+				1;
+			};
+			last if $ok;
+			$last_error = $@ || 'unknown validation failure';
+			unlink $destination if -e $destination;
+		}
+		die "Could not download and validate $archive file $filename: $last_error"
+			unless -s $destination;
+	}
+	$record->{bytes} = 0 + (-s $destination) unless defined $record->{bytes};
+	return $record;
 }
 
 sub download_ena {
@@ -382,27 +426,7 @@ sub download_ena {
 					bytes => 0 + $bytes[$index], md5 => lc($md5s[$index]),
 					url => $download_url,
 				};
-				my $destination = File::Spec->catfile($opt{output_dir}, $filename);
-				if (!validate_record($record, $opt{output_dir})) {
-					unlink $destination if -e $destination;
-					my $last_error = '';
-					for my $attempt (1 .. $opt{retries}) {
-						my $ok = eval {
-							fetch_url($download_url, $destination);
-							die "ENA byte-count mismatch for $filename\n"
-								unless -s $destination == $record->{bytes};
-							die "ENA MD5 mismatch for $filename\n"
-								unless lc(md5_file($destination)) eq $record->{md5};
-							$record->{records} = validate_fastq($destination);
-							1;
-						};
-						last if $ok;
-						$last_error = $@ || 'unknown validation failure';
-						unlink $destination if -e $destination;
-					}
-					die "Could not download and validate ENA file $filename: $last_error"
-						unless -s $destination;
-				}
+				obtain_record($record, 'ENA');
 				push @files, $record;
 			}
 		}
@@ -607,8 +631,139 @@ sub download_sra {
 	return (\@files, \@platforms);
 }
 
-my ($files, $platforms) = $opt{provider} eq 'ena'
-	? download_ena() : download_sra();
+# GSA (CNCB-NGDC Genome Sequence Archive). Each project (CRA) has an
+# md5sum.txt on the public download host that lists every file of every run
+# (/CRA000000/CRR000000/CRR000000_f1.fq.gz) with its MD5. A project lives in
+# one of several storage areas, so those are tried in turn.
+my $gsa_host = 'https://download.cncb.ac.cn';
+my @gsa_areas = qw(gsa gsa2 gsa3 gsa4 gsa5 gsa6 gsa1);
+
+sub gsa_project_files {
+	my ($project) = @_;
+	my $listing = File::Spec->catfile($opt{output_dir}, ".gsa-md5-$project-$$.txt");
+	my $area;
+	AREA: for my $candidate (@gsa_areas) {
+		for my $attempt (1 .. $opt{retries}) {
+			my $fetched = eval {
+				fetch_url("$gsa_host/$candidate/$project/md5sum.txt", $listing); 1;
+			};
+			if ($fetched) { $area = $candidate; last AREA; }
+			my $error = $@ || 'unknown error';
+			unlink $listing if -e $listing;
+			# wget exit 8: the server answered with an error (404: not in this area)
+			next AREA if $error =~ /\(exit code 8\)/;
+			die "Cannot reach the GSA download host for $project: $error"
+				if $attempt == $opt{retries};
+		}
+	}
+	die "GSA lists no md5sum.txt for $project in any storage area ("
+		.join(', ', @gsa_areas).") of $gsa_host: is it a public, released CRA project?\n"
+		unless defined $area;
+	open my $fh, '<', $listing or die "Cannot read GSA file list $listing: $!\n";
+	my (%runs, @order);
+	while (my $line = <$fh>) {
+		$line =~ s/\r?\n$//;
+		next if $line =~ /^\s*$/;
+		die "Unexpected line in GSA md5sum.txt of $project: $line\n"
+			unless $line =~ m{^([0-9a-fA-F]{32})\s+\*?/?(CRA\d+)/(CRR\d+)/([^/\s]+)\s*$};
+		my ($md5, $listed_project, $run, $filename) = (lc $1, $2, $3, $4);
+		die "GSA md5sum.txt of $project lists a file of $listed_project\n"
+			unless $listed_project eq $project;
+		push @order, $run unless $runs{$run};
+		push @{$runs{$run}}, {filename => $filename, md5 => $md5};
+	}
+	close $fh;
+	unlink $listing;
+	die "GSA md5sum.txt of $project lists no files\n" unless @order;
+	return ($area, \%runs, \@order);
+}
+
+sub gsa_role {
+	my ($run, $filename) = @_;
+	return 'r1' if $filename =~ /^\Q$run\E_[fr]?1\.f(?:ast)?q(?:\.gz)?$/i;
+	return 'r2' if $filename =~ /^\Q$run\E_[fr]?2\.f(?:ast)?q(?:\.gz)?$/i;
+	return 'single' if $filename =~ /^\Q$run\E\.f(?:ast)?q(?:\.gz)?$/i;
+	return '';
+}
+
+sub download_gsa {
+	warn "GSA downloads ignore --exclude-strategy and --library-strategy: "
+		."GSA's download host gives no library strategy\n"
+		if length($opt{exclude_strategy} || '') || length($opt{library_strategy} || '');
+	my (%selected, @projects);
+	for my $requested (@{$accessions}) {
+		my $id = uc $requested;
+		die "GSA-Human accession $requested is controlled access: request it at "
+			."https://ngdc.cncb.ac.cn/gsa-human/ , download it yourself and give "
+			."the files with Path or SmplPrefix\n" if $id =~ m{^HR[ARX]\d+}i;
+		die "GSAdownload takes a GSA project (CRA000000) or runs given with their "
+			."project (CRA000000/CRR000000), not '$requested'\n"
+			unless $id =~ m{^(CRA\d+)(?:/(CRR\d+))?$};
+		my ($project, $run) = ($1, $2);
+		push @projects, $project unless $selected{$project};
+		$selected{$project} ||= {};
+		if (defined $run) {
+			$selected{$project}{$run} = 1 unless $selected{$project}{'*'};
+		} else {
+			$selected{$project} = {'*' => 1};
+		}
+	}
+	my (@files, %filenames, @no_files);
+	for my $project (@projects) {
+		my ($area, $runs, $order) = gsa_project_files($project);
+		my @wanted = $selected{$project}{'*'} ? @{$order}
+			: grep { $selected{$project}{$_} } @{$order};
+		my @missing = sort grep { $_ ne '*' && !$runs->{$_} } keys %{$selected{$project}};
+		die "GSA project $project has no run(s) ".join(', ', @missing)."\n" if @missing;
+		for my $run (@wanted) {
+			my @fastqs = grep { $_->{filename} =~ /\.f(?:ast)?q(?:\.gz)?$/i }
+				@{$runs->{$run}};
+			if (!@fastqs) {
+				warn "Skipping run $run of $project: GSA has no FASTQ files for it ("
+					.join(', ', map { $_->{filename} } @{$runs->{$run}}).")\n";
+				push @no_files, $run;
+				next;
+			}
+			$_->{role} = gsa_role($run, $_->{filename}) for @fastqs;
+			if (grep { $_->{role} eq '' } @fastqs) {
+				# Names that do not follow GSA's CRR_f1/CRR_r2 scheme
+				die "Cannot tell the read mates of GSA run $run apart: "
+					.join(', ', map { $_->{filename} } @fastqs)."\n" if @fastqs > 2;
+				@fastqs = sort { $a->{filename} cmp $b->{filename} } @fastqs;
+				my @roles = @fastqs == 1 ? ('single') : qw(r1 r2);
+				$fastqs[$_]{role} = $roles[$_] for 0 .. $#fastqs;
+				warn "GSA run $run: file names do not show the read mates; using "
+					.join(', ', map { "$_->{filename}=$_->{role}" } @fastqs)."\n";
+			}
+			my %count;
+			$count{$_->{role}}++ for @fastqs;
+			die "GSA run $run has unequal read-mate files: "
+				.join(', ', map { $_->{filename} } @fastqs)."\n"
+				if ($count{r1} || 0) != ($count{r2} || 0);
+			my $layout = $count{r1} ? 'PAIRED' : 'SINGLE';
+			for my $file (sort { $a->{filename} cmp $b->{filename} } @fastqs) {
+				die "GSA FASTQ filename collision: $file->{filename}\n"
+					if $filenames{$file->{filename}}++;
+				my $record = {
+					run => $run, filename => $file->{filename}, role => $file->{role},
+					layout => $layout, md5 => $file->{md5},
+					url => "$gsa_host/$area/$project/$run/$file->{filename}",
+				};
+				obtain_record($record, 'GSA');
+				push @files, $record;
+			}
+		}
+	}
+	warn 'Skipped '.scalar(@no_files)." GSA run(s) without FASTQ files: "
+		.join(', ', @no_files)."\n" if @no_files;
+	die "No GSA runs with FASTQ files remain\n" unless @files;
+	print "GSA gives no sequencing platform on its download host; the manifest "
+		."says SeqTech=ill. Declare SeqTech in the map for long reads.\n";
+	return (\@files, []);
+}
+
+my ($files, $platforms) = $opt{provider} eq 'ena' ? download_ena()
+	: $opt{provider} eq 'gsa' ? download_gsa() : download_sra();
 die "Archive download produced no validated FASTQ files\n"
 	unless ref($files) eq 'ARRAY' && @{$files};
 

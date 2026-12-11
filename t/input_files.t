@@ -225,8 +225,31 @@ print {$double_archive_fh} "#OutPath\t$out_dir\n#RunID\tdouble_run\n";
 print {$double_archive_fh} join("\t", 'InvalidProvider', 'ERR123456', 'SRR123456'), "\n";
 close($double_archive_fh);
 eval { readMap($double_archive_map, -1, {}, {}, 0) };
-like($@, qr/defines both ENAdownload and SRAdownload/,
+like($@, qr/defines ENAdownload and SRAdownload/,
 	'a sample must choose one archive provider');
+
+my $gsa_map_file = "$tmp/gsa_only.map";
+open(my $gsa_map_fh, '>', $gsa_map_file) or die "Cannot create map: $!";
+print {$gsa_map_fh} join("\t", '#SmplID', qw(GSAdownload SeqTech)), "\n";
+print {$gsa_map_fh} "#OutPath\t$out_dir\n#RunID\tgsa_run\n";
+print {$gsa_map_fh} join("\t", 'Public3', ' CRA002976/CRR151603 ', ''), "\n";
+close($gsa_map_fh);
+my ($gsa_map) = readMap($gsa_map_file, -1, {}, {}, 0);
+is($gsa_map->{Public3}{GSA_download}, 'CRA002976/CRR151603',
+	'a GSAdownload-only map is accepted and its accession trimmed');
+ok($gsa_map->{Public3}{hasPrimaryRds}, 'a GSA accession registers primary reads');
+is($gsa_map->{Public3}{dir}, '', 'GSA rows have no Path designation');
+like($gsa_map->{Public3}{wrdir}, qr{/Public3/$}, 'GSA output is keyed by SmplID');
+
+my $gsa_double_map = "$tmp/gsa_double.map";
+open(my $gsa_double_fh, '>', $gsa_double_map) or die "Cannot create map: $!";
+print {$gsa_double_fh} join("\t", '#SmplID', qw(ENAdownload GSAdownload)), "\n";
+print {$gsa_double_fh} "#OutPath\t$out_dir\n#RunID\tgsa_double_run\n";
+print {$gsa_double_fh} join("\t", 'InvalidProvider2', 'ERR123456', 'CRA002976'), "\n";
+close($gsa_double_fh);
+eval { readMap($gsa_double_map, -1, {}, {}, 0) };
+like($@, qr/defines ENAdownload and GSAdownload/,
+	'a GSA accession cannot be combined with another archive');
 
 my %assembly_groups = (groupA => { CleanSeqs => {}, RawSeqs => {}, InputOrder => [] });
 my $raw_b = {

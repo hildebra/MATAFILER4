@@ -79,7 +79,7 @@ continues, followed by a bounded scheduler polling delay and a retry of the same
 range. `-killDepNever 1` can remove Slurm jobs
 stuck in dependency states, but use it only when this matches your local scheduler policy.
 
-ENA and SRA acquisition jobs use the dedicated `downloadQueue` Slurm partition.
+ENA, SRA and GSA acquisition jobs use the dedicated `downloadQueue` Slurm partition.
 Its default is set in the local `Mods/MATAFILERcfg.txt`, which the installer
 creates from `Mods/config.old`; the supplied value is `nbi-download`. To
 override it, edit the selected site `config.txt`:

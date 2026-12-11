@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-11 — MATAF4 4.2.32: map column GSAdownload downloads public reads from CNCB-NGDC GSA
+
+- **Problem:** MATAFILER4 could download public reads only from ENA and NCBI SRA (`ENAdownload`, `SRAdownload`), not from the Genome Sequence Archive of the China National Center for Bioinformation (CNCB-NGDC GSA), where many Chinese metagenome studies are deposited.
+- **Fix:**
+  - `Mods/GenoMetaAss.pm` (`readMap`): new map column `GSAdownload`. A row sets at most one archive column; a map may consist of `GSAdownload` rows only.
+  - `MATAF4.pl`: `sampleAccessionSource` returns the provider `gsa`; the download job, manifest (`input_accession.json`) and input discovery are those of ENA and SRA. `GSA_download` enters the sample completion signature only when it is set, so samples closed before 4.2.32 stay closed.
+  - `secScripts/fileManage/ENASRAdl.pl`: `--provider gsa` takes a project (`CRA…`) or runs named with their project (`CRA…/CRR…`). The file list and MD5 checksums come from the project's `md5sum.txt` on `https://download.cncb.ac.cn/` (storage areas `gsa`, `gsa2` … `gsa6`, `gsa1` are tried; only a 404 moves on to the next). Files are fetched over HTTPS, checked against GSA's MD5 and validated as FASTQ. Read mates come from GSA's names (`_f1`/`_r2`); runs with only BAM, SRA or archive files are skipped with a warning. GSA-Human (`HRA…`, controlled access) is refused with a note on how to get it. The ENA download loop moved into `obtain_record`, which both use.
+  - `fetch_url` passes `--retry-connrefused` and `--waitretry 10` to wget: GSA's host refused or reset about one connection in three in tests, and wget does not retry a refused connection by default.
+- **Limits:** GSA's run metadata (platform, library strategy, accessions other than `CRA`/`CRR`) is served by `ngdc.cncb.ac.cn`, which refuses wget (HTTP 445); MATAFILER4 does not use it. An empty `SeqTech` therefore means Illumina for GSA rows: set it for long reads. `--exclude-strategy`/`--library-strategy` do not apply to GSA.
+- Docs: `docs/mapping_files.md` (column, example map, validation), `docs/configuration.md`, `docs/common_workflows.md`, `docs/flag_reference.md`.
+- Tests: `t/ena_sra_download.t` (fake GSA host: project in the second storage area, paired, single and BAM-only runs, `.sra` left out, single-run selection, unknown run, `CRR`/`HRA` without a project refused, MD5 mismatch refused and removed, validated download reused offline); `t/input_files.t` (`GSAdownload`-only map, GSA combined with ENA refused). A live download of two small public runs (`CRA004499/CRR300975`, `CRA004499/CRR301002`) matched GSA's MD5s.
+
 ## 2026-12-10 — MATAF4 4.2.31: consensus SNP job makes the SNP directory before the depth file
 
 - **Problem:** with discarded alignments taken back (`-SNPreadmitFilter`, since 4.2.27), the consensus SNP job writes the depth of the called reads beside the VCF (`<sample>/SNP/allSNP.<caller>.depth.gz`), but made `<sample>/SNP/` only later, before the VCF chunks were joined. A sample's first consensus call (or one after `-redoAssmblConsSNP 1` or an outdated SNP caller version had removed the SNP directory) stopped with `allSNP.MPI.depth.gz.tmp: No such file or directory`.

@@ -140,7 +140,7 @@ for the strain MSAs; with `1` it is deleted after profiling. Switching from `1` 
 therefore aligns the samples again. How a sample is aligned depends on where its
 reads come from:
 
-- **Downloaded samples** (`ENAdownload`/`SRAdownload` in the map) get a Protal job of
+- **Downloaded samples** (`ENAdownload`/`SRAdownload`/`GSAdownload` in the map) get a Protal job of
   their own as soon as their download is ready, also when they belong to an assembly
   group; the sample's scratch, and with it the download, is cleaned up after that
   job, so a cohort is never held on disk at once. The runs of a sample are profiled

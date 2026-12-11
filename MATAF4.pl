@@ -345,7 +345,9 @@ sub createConsSNPandSVs;
 #       ones go through bamFilter.pl, the retained ones are merged back by samtools merge (same reads, same calls).
 #4.2.31: 10.12.26: the consensus SNP job makes the sample's SNP directory before it writes the depth of the
 #       taken-back alignments into it (a sample's first call failed: allSNP.MPI.depth.gz.tmp: No such file).
-my $MATFILER_ver = "4.2.31";
+#4.2.32: 11.12.26: map column GSAdownload downloads public reads from the CNCB-NGDC Genome Sequence Archive
+#       (a project CRA... or its runs CRA.../CRR...), with GSA's MD5 checksums checked; SeqTech defaults to ill.
+my $MATFILER_ver = "4.2.32";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';
@@ -2766,6 +2768,10 @@ sub sampleCompletionRequestSignature {
 		my $key = $_;
 		($key => (defined($map{$sampleKey}{$key}) ? $map{$sampleKey}{$key} : ''))
 	} @mapFields;
+	# GSAdownload came later. It enters the signature only when set, so that the
+	# samples closed before it existed stay closed.
+	$sampleDefinition{GSA_download} = $map{$sampleKey}{GSA_download}
+		if defined($map{$sampleKey}{GSA_download}) && $map{$sampleKey}{GSA_download} ne '';
 	$sampleDefinition{assembly_members} = [
 		map { defined($map{$_}{SmplID}) ? $map{$_}{SmplID} : $_ } @memberKeys
 	];
@@ -4098,13 +4104,14 @@ sub sampleReadSet {
 
 sub sampleAccessionSource {
 	my ($sample) = @_;
-	my $ena = $map{$sample}{ENA_download} || '';
-	my $sra = $map{$sample}{SRA_download} || '';
-	die "Sample $sample defines both ENAdownload and SRAdownload\n"
-		if $ena ne '' && $sra ne '';
-	my ($provider, $value) = $ena ne '' ? ('ena', $ena)
-		: $sra ne '' ? ('sra', $sra) : ('', '');
-	return ('', '') if $provider eq '';
+	my @set = grep { $_->[2] ne '' }
+		(['ena', 'ENAdownload', $map{$sample}{ENA_download} || ''],
+		 ['sra', 'SRAdownload', $map{$sample}{SRA_download} || ''],
+		 ['gsa', 'GSAdownload', $map{$sample}{GSA_download} || '']);
+	die "Sample $sample defines ".join(' and ', map { $_->[1] } @set)."\n"
+		if @set > 1;
+	return ('', '') unless @set;
+	my ($provider, $value) = ($set[0][0], $set[0][2]);
 	my @accessions = grep { length } split /[\s,;]+/, $value;
 	my %seen;
 	@accessions = grep { !$seen{$_}++ } @accessions;

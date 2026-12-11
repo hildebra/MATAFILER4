@@ -2034,7 +2034,7 @@ sub readMap{
 	my $SeqTechS = -1; 
 	my $AssGroupCol = -1; my $EstCovCol = -1; my $MapGroupCol = -1; my $SupRdsCol = -1;my $ExcludeAssemble = -1;
 	my $cut5pR1 = -1;my $cut5pR2 = -1; my $FamGroupCol = -1; my $firstXrdsRd = -1;my $firstXrdsWr = -1;
-	my $ENA_DLcol=-1; my $SRA_DLcol=-1;
+	my $ENA_DLcol=-1; my $SRA_DLcol=-1; my $GSA_DLcol=-1;
 	#some global params
 	my $dir2dirs = ""; #dir on file system, where all dirs specified in map can be found (enables different indirs with different mapping files)
 	my $dir2out = "";
@@ -2115,6 +2115,7 @@ sub readMap{
 			$EstCovCol = first_index { /^EstCoverage$/ } @spl;
 			$ENA_DLcol = first_index { /^ENAdownload$/ } @spl;
 			$SRA_DLcol = first_index { /^SRAdownload$/ } @spl;
+			$GSA_DLcol = first_index { /^GSAdownload$/ } @spl;
 			$MapGroupCol = first_index { /^MapGrps$/ } @spl;
 			$SupRdsCol = first_index { /^SupportReads$/ } @spl;
 			$ExcludeAssemble = first_index { /^ExcludeAssembly$/ } @spl;
@@ -2128,9 +2129,9 @@ sub readMap{
 			#die "MAP: $AssGroupCol\n";
 			#die "Only \"Path\" or \"SmplPrefix\" can be defined in mapping file. Both is not supported.\n" if ($dirCol != -1 && $SmplPrefixCol != -1);
 			die "Could not find \"#SmplID\" in input map\n" unless($smplCol> -1);
-			die "Expected a primary-input column (\"SmplPrefix\", \"Path\", \"ENAdownload\", or \"SRAdownload\") in .map\n"
+			die "Expected a primary-input column (\"SmplPrefix\", \"Path\", \"ENAdownload\", \"SRAdownload\", or \"GSAdownload\") in .map\n"
 				if ($dirCol == -1 && $SmplPrefixCol == -1
-					&& $ENA_DLcol == -1 && $SRA_DLcol == -1);
+					&& $ENA_DLcol == -1 && $SRA_DLcol == -1 && $GSA_DLcol == -1);
 			# Accession-only maps may omit both local-location columns.
 			die "Either \"SmplPrefix\" or \"Path\" has to be second column in .map\n"
 				if (($dirCol >= 0 || $SmplPrefixCol >= 0)
@@ -2151,11 +2152,15 @@ sub readMap{
 		my $curSmp = $spl[$smplCol];
 		my $enaDownload = $ENA_DLcol >= 0 ? $spl[$ENA_DLcol] : "";
 		my $sraDownload = $SRA_DLcol >= 0 ? $spl[$SRA_DLcol] : "";
+		my $gsaDownload = $GSA_DLcol >= 0 ? $spl[$GSA_DLcol] : "";
 		$enaDownload =~ s/^\s+|\s+$//g;
 		$sraDownload =~ s/^\s+|\s+$//g;
-		die "Sample $curSmp defines both ENAdownload and SRAdownload; select exactly one archive provider\n"
-			if ($enaDownload ne "" && $sraDownload ne "");
-		my $downloadUsed = ($enaDownload ne "" || $sraDownload ne "") ? 1 : 0;
+		$gsaDownload =~ s/^\s+|\s+$//g;
+		my @archiveColumnsSet = grep { $_->[1] ne "" } (["ENAdownload", $enaDownload],
+			["SRAdownload", $sraDownload], ["GSAdownload", $gsaDownload]);
+		die "Sample $curSmp defines ".join(" and ", map { $_->[0] } @archiveColumnsSet)
+			."; select exactly one archive provider\n" if (@archiveColumnsSet > 1);
+		my $downloadUsed = @archiveColumnsSet ? 1 : 0;
 		
 		die"Error in .map, found empty sample id on line $cnt,: \"$line\"\n" if ($curSmp eq "");
 		my $altCurSmp = "";
@@ -2292,9 +2297,10 @@ sub readMap{
 		if ($xtraCol != -1){$ret{$curSmp}{$xtraColStr} = $spl[$xtraCol];}
 		if ($EstCovCol >= 0){$ret{$curSmp}{DoEstCoverage} = $spl[$EstCovCol];} else {$ret{$curSmp}{DoEstCoverage} = 0;}
 		
-		#download samples? this is the ENA/SRA ID
+		#download samples? this is the ENA/SRA/GSA ID
 		$ret{$curSmp}{ENA_download} = $enaDownload;
 		$ret{$curSmp}{SRA_download} = $sraDownload;
+		$ret{$curSmp}{GSA_download} = $gsaDownload;
 
 		#create artifical assmblgrp based on counts..
 		my $curAG = $Scnt;

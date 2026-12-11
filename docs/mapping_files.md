@@ -13,7 +13,8 @@ Use Linux line endings where possible. The parser removes general newline charac
 
 The first row must be the header and must contain `#SmplID`. For local inputs,
 the second column must be either `Path` or `SmplPrefix`. Accession-only maps
-can use `ENAdownload` or `SRAdownload` without either local-location column.
+can use `ENAdownload`, `SRAdownload` or `GSAdownload` without either
+local-location column.
 
 ```text
 #SmplID	Path	AssmblGrps	SeqTech
@@ -46,7 +47,7 @@ Older MATAFILER folder layouts can still be inferred or forced by legacy options
 |---|---|
 | The first data row is interpreted as the header. | Do not put comments or metadata above the header. |
 | The header must contain `#SmplID`. | The parser stops if it cannot find this column. |
-| The header must contain at least one of `Path`, `SmplPrefix`, `ENAdownload`, or `SRAdownload`. | The parser stops if no primary-input column is present. |
+| The header must contain at least one of `Path`, `SmplPrefix`, `ENAdownload`, `SRAdownload`, or `GSAdownload`. | The parser stops if no primary-input column is present. |
 | If `Path` or `SmplPrefix` is present, one of them must be the second column. | Accession-only headers do not need a local-location column. |
 | Other recognised columns can be elsewhere. | Their position is detected by column name. |
 
@@ -126,10 +127,11 @@ Sample04	Sample04_dir	Subject02
 | `firstXreadsWr` | no | Write only the first X reads for this sample after processing. | Defaults to `0`, meaning no per-sample limit. |
 | `ENAdownload` | conditional | ENA run, sample, study, or project accession. | Downloads archive FASTQs from EBI and validates ENA byte counts, MD5 checksums, gzip streams, and FASTQ records. |
 | `SRAdownload` | conditional | SRA run, sample, study, or project accession. | Downloads through NCBI SRA Toolkit, validates the SRA object, converts to gzip FASTQ, and validates FASTQ records. |
+| `GSAdownload` | conditional | GSA project (`CRA…`), or runs named with their project (`CRA…/CRR…`). | Downloads FASTQs from the CNCB-NGDC Genome Sequence Archive and validates GSA's MD5 checksums, gzip streams, and FASTQ records. |
 
-## Downloading ENA and SRA samples from a mapping file
+## Downloading ENA, SRA and GSA samples from a mapping file
 
-`ENAdownload` and `SRAdownload` let MATAFILER4 acquire public reads when an
+`ENAdownload`, `SRAdownload` and `GSAdownload` let MATAFILER4 acquire public reads when an
 unfinished sample is reached. The download is performed by
 `secScripts/fileManage/ENASRAdl.pl` in the sample's shared scratch directory; the
 archive FASTQs are not copied into the permanent input directory.
@@ -158,9 +160,30 @@ PublicSoil1	SRR12345678		PublicSoil1
 The empty `SeqTech` cells are intentional. Technology is inferred from archive
 metadata after the download has been validated.
 
-### Mixing local, ENA, and SRA inputs
+A map for the CNCB-NGDC Genome Sequence Archive (GSA,
+<https://ngdc.cncb.ac.cn/gsa/>) names a whole project (`CRA…`) or single runs
+together with their project (`CRA…/CRR…`), because the run's project is where
+GSA keeps the file list:
 
-A single map may contain all three source types. Because this header contains a
+```text
+#SmplID	GSAdownload	SeqTech	AssmblGrps
+#OutPath	/path/to/results
+#RunID	public_gsa
+PublicTea1	CRA002976/CRR151603		PublicTea1
+PublicONT1	CRA004499/CRR300975	ONT	PublicONT1
+```
+
+The run's project is shown on its GSA page (`https://ngdc.cncb.ac.cn/gsa/browse/CRA…/CRR…`).
+GSA's download host gives the files and their MD5 checksums but no sequencing
+platform, so an empty `SeqTech` means Illumina: set it for long reads, as for
+`PublicONT1` above. Only public, released GSA data can be downloaded.
+Controlled-access human data (GSA-Human, `HRA…`) needs an approved access request
+at <https://ngdc.cncb.ac.cn/gsa-human/>; download it yourself and give the files
+with `Path` or `SmplPrefix`.
+
+### Mixing local, ENA, SRA, and GSA inputs
+
+A single map may contain all source types. Because this header contains a
 local `SmplPrefix` column, it remains the second column. Leave `SmplPrefix` blank
 on archive rows, and leave both archive columns blank on local rows:
 
@@ -177,18 +200,20 @@ PublicSoil1			SRR12345678		PublicSoil1
 Each row must select exactly one primary-input mechanism:
 
 - a non-empty `Path` or `SmplPrefix` for local input;
-- a non-empty `ENAdownload` for retrieval from EBI; or
-- a non-empty `SRAdownload` for retrieval with the NCBI SRA Toolkit.
+- a non-empty `ENAdownload` for retrieval from EBI;
+- a non-empty `SRAdownload` for retrieval with the NCBI SRA Toolkit; or
+- a non-empty `GSAdownload` for retrieval from CNCB-NGDC GSA.
 
 Do not combine a local source with an archive accession on the same row, and do
-not set both archive columns. Archive-backed samples still require a unique
+not set more than one archive column. Archive-backed samples still require a unique
 `#SmplID`, but must not receive a `Path` or `SmplPrefix` value. An unused local
 column can remain in a mixed map as long as its archive-row cells are empty.
 
 ### Accession and technology rules
 
-The download columns accept run, sample, study, or project accessions that the
-selected provider can resolve to public read runs. Comma-, semicolon-, or
+`ENAdownload` and `SRAdownload` accept run, sample, study, or project accessions
+that the selected provider can resolve to public read runs; `GSAdownload` accepts
+`CRA…` and `CRA…/CRR…` (see above). Comma-, semicolon-, or
 whitespace-separated accessions in one cell are treated as multiple libraries of
 the same MATAFILER sample. Duplicate accessions in that cell are ignored.
 
@@ -221,7 +246,14 @@ Provider-specific validation is as follows:
   MD5 checksums.
 - SRA runs are fetched with `prefetch`, validated with `vdb-validate`, converted
   with `fasterq-dump --split-3`, and compressed with `pigz` or `gzip`.
-- For both providers, every gzip stream and every FASTQ record is read and
+- GSA files are listed by the project's `md5sum.txt` on
+  `https://download.cncb.ac.cn/` (the project can be in any of the storage areas
+  `gsa`, `gsa2` … `gsa6`, `gsa1`, which are tried in turn). They are fetched over
+  HTTPS from that host and must match GSA's MD5 checksums. Read mates are told
+  apart by GSA's names (`CRR…_f1.fq.gz`, `CRR…_r2.fq.gz`). Runs with only BAM,
+  SRA or archive files are skipped with a warning. The host refuses or resets a
+  share of connections, which are retried.
+- For all providers, every gzip stream and every FASTQ record is read and
   checked. Paired SRA outputs must contain the same number of records.
 
 A validated download is reused on a subsequent MATAF4 pass. If acquisition or

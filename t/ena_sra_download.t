@@ -67,6 +67,10 @@ $url = $ARGV[-1];
 my $source;
 if ($url =~ /ena\/portal\/api\/filereport/) {
 	$source = $ENV{FAKE_ENA_REPORT};
+} elsif ($url =~ m{^https://download\.cncb\.ac\.cn/(.+)$}) {
+	#mirrors the GSA download host; a missing file is a 404 (wget exit 8)
+	$source = "$ENV{FAKE_GSA_DIR}/$1";
+	exit 8 unless -f $source;
 } elsif ($url =~ /trace\.ncbi\.nlm\.nih\.gov/) {
 	$source = $ENV{FAKE_SRA_RUNINFO};
 } else {
@@ -143,6 +147,90 @@ write_file($corrupt, "corrupt\n");
 }
 is(md5_file($corrupt), md5_file(File::Spec->catfile($fixtures, $ena_names[0])),
 	'recovered ENA file matches the archive checksum');
+
+# GSA: the project sits in the second storage area (gsa2), so the first
+# md5sum.txt probe gets a 404. CRR900001 is paired (plus an .sra object that
+# is not downloaded), CRR900002 has only a BAM, CRR900003 is single-end.
+my $gsa_root = File::Spec->catdir($fixtures, 'gsa-host');
+my %gsa_fastq = (
+	'CRR900001/CRR900001_f1.fq.gz' => "\@g1/1\nACGTAC\n+\nIIIIII\n",
+	'CRR900001/CRR900001_r2.fq.gz' => "\@g1/2\nGTACGT\n+\nIIIIII\n",
+	'CRR900003/CRR900003.fastq.gz' => "\@g3\nAACCGGTT\n+\nIIIIIIII\n",
+);
+my @gsa_listing;
+for my $name (sort keys %gsa_fastq) {
+	my $path = File::Spec->catfile($gsa_root, 'gsa2', 'CRA900001', split m{/}, $name);
+	make_path(File::Spec->catdir($gsa_root, 'gsa2', 'CRA900001', (split m{/}, $name)[0]));
+	gzip \$gsa_fastq{$name} => $path or die "Cannot gzip fixture: $GzipError";
+	push @gsa_listing, md5_file($path)."\t/CRA900001/$name";
+}
+push @gsa_listing, ('0' x 32)."\t/CRA900001/CRR900001/CRR900001.sra",
+	('1' x 32)."\t/CRA900001/CRR900002/CRR900002.bam";
+write_file(File::Spec->catfile($gsa_root, 'gsa2', 'CRA900001', 'md5sum.txt'),
+	join("\n", @gsa_listing)."\n");
+
+sub run_gsa {
+	my ($accession, $output, $metadata) = @_;
+	local $ENV{FAKE_GSA_DIR} = $gsa_root;
+	return system($^X, $downloader, '--provider', 'gsa', '--accession', $accession,
+		'--output-dir', $output, '--metadata-out', $metadata,
+		'--wget', $fake_wget, '--retries', 1);
+}
+
+my $gsa_output = File::Spec->catdir($root, 'gsa-download');
+my $gsa_metadata = File::Spec->catfile($root, 'gsa-metadata.json');
+is(run_gsa('CRA900001', $gsa_output, $gsa_metadata), 0,
+	'GSA project download and validation succeeds');
+my $gsa = read_json($gsa_metadata);
+is($gsa->{provider}, 'gsa', 'GSA provenance records the selected provider');
+is($gsa->{seqtech}, 'ill', 'GSA downloads default to illumina');
+is_deeply([map { "$_->{run}:$_->{filename}:$_->{role}" } @{$gsa->{files}}],
+	['CRR900001:CRR900001_f1.fq.gz:r1', 'CRR900001:CRR900001_r2.fq.gz:r2',
+	 'CRR900003:CRR900003.fastq.gz:single'],
+	'GSA FASTQs get read-mate roles from their names; .sra and BAM-only runs are left out');
+like($gsa->{files}[0]{url}, qr{^https://download\.cncb\.ac\.cn/gsa2/CRA900001/CRR900001/},
+	'GSA files are fetched over HTTPS from the storage area that holds the project');
+is($gsa->{files}[2]{bytes}, -s File::Spec->catfile($gsa_output, 'CRR900003.fastq.gz'),
+	'GSA records the size of the validated download');
+my $gsa_sum = 0;
+$gsa_sum += $_->{bytes} for @{$gsa->{files}};
+is($gsa->{total_bytes}, $gsa_sum, 'GSA total size is the sum of its files');
+{
+	local $ENV{FAKE_WGET_FAIL} = 1;
+	is(run_gsa('CRA900001', $gsa_output, $gsa_metadata), 0,
+		'a fully validated GSA download is reused without network access');
+}
+
+my $gsa_run_output = File::Spec->catdir($root, 'gsa-run');
+my $gsa_run_metadata = File::Spec->catfile($root, 'gsa-run.json');
+is(run_gsa('CRA900001/CRR900003', $gsa_run_output, $gsa_run_metadata), 0,
+	'a single GSA run is downloaded when named with its project');
+is_deeply([map { $_->{filename} } @{read_json($gsa_run_metadata)->{files}}],
+	['CRR900003.fastq.gz'], 'only the named GSA run is downloaded');
+
+isnt(run_gsa('CRA900001/CRR900009', File::Spec->catdir($root, 'gsa-missing'),
+	File::Spec->catfile($root, 'gsa-missing.json')), 0,
+	'a run that is not in the GSA project is refused');
+for my $refused (qw(CRR900003 HRA000001)) {
+	isnt(run_gsa($refused, File::Spec->catdir($root, "gsa-$refused"),
+		File::Spec->catfile($root, "gsa-$refused.json")), 0,
+		"GSA accession $refused without a CRA project is refused");
+}
+
+# A file that does not match GSA's MD5 is not published
+my $bad_root = File::Spec->catdir($root, 'gsa-bad-download');
+{
+	my $listing = File::Spec->catfile($gsa_root, 'gsa2', 'CRA900001', 'md5sum.txt');
+	my $original = do { local (@ARGV, $/) = ($listing); <> };
+	(my $tampered = $original) =~ s/^[0-9a-f]{32}(\t\/CRA900001\/CRR900003\/)/('f' x 32).$1/me;
+	write_file($listing, $tampered);
+	isnt(run_gsa('CRA900001/CRR900003', $bad_root,
+		File::Spec->catfile($root, 'gsa-bad.json')), 0,
+		'a GSA file whose MD5 does not match is refused');
+	ok(!-e File::Spec->catfile($bad_root, 'CRR900003.fastq.gz'),
+		'the mismatching GSA file is removed');
+	write_file($listing, $original);
+}
 
 my $sra_runinfo = File::Spec->catfile($fixtures, 'sra.csv');
 write_file($sra_runinfo,
