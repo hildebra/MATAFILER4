@@ -349,7 +349,9 @@ sub createConsSNPandSVs;
 #       (a project CRA... or its runs CRA.../CRR...), with GSA's MD5 checksums checked; SeqTech defaults to ill.
 #4.2.33: 11.12.26: GSAdownload reads GSA's run table (sent as MATAFILER4: the host refuses wget's own agent):
 #       SeqTech from the platform, sizes, library-strategy filters, and CRR/CRX/SAMC/PRJCA accessions.
-my $MATFILER_ver = "4.2.33";
+#4.2.34: 11.12.26: short-read consensus SNPs are called with bcftools call -m -A (was -c): minor alleles reach
+#       vcf2fna 0.45, which masks them as N; SNP caller version 2, so existing calls are made again.
+my $MATFILER_ver = "4.2.34";
 my $matafWorkflowActive = 0;
 my $matafWorkflowStage = 'startup';
 my $matafHeartbeatPath = '';

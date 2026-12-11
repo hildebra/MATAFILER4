@@ -336,7 +336,9 @@ my $completionMessage = "";
 #      beside the VCF (allSNP.<caller>.depth.gz) when its SNP step took back discarded alignments
 #1.71: -minSNPDepth 2 by default again
 #1.72: -DistanceTests, -permanovaPerms and -mantelPerms are passed to MG-STK strainStats.R (Mantel tests of distance matrices against the strain phylogeny)
-my $version = "1.72";
+#1.73: consensus genes are rebuilt with vcf2fna -minAltReads 2: MATAFILER 4.2.34's multi-allelic SNP calls pass minor
+#      alleles, and single-read errors must not mask bases as N
+my $version = "1.73";
 
 
 my $cmdCall = join(" ", $0, @ARGV) . "\n";
@@ -533,6 +535,11 @@ my $permanovaPerms = 0; my $mantelPerms = 0; #0: MG-STK default
 #SNP calling
 my $minSNPDepth = 2; #2 again since 1.71 (3 in 1.70): 3 called a quarter fewer positions at 2-5x read depth
 my $minSNPCallQual = -1; #-1: the caller's default, 20 (weak evidence in metag context); 2 for Clair3 (CL3)
+#vcf2fna -minAltReads: an ALT seen in one read is not evidence (since 1.73). MATAFILER 4.2.34 calls short reads with
+#bcftools call -m -A, so minor alleles reach vcf2fna: in a sample mapped to its own strain, single-read errors
+#passed as minor alleles (vcf2fna's ALT-quality baseline is set by such errors) and made ~30,000 of 2.5 Mb N in a
+#benchmark sample; at -minSNPDepth 2 one ALT read cannot be the majority, so this acts on minor alleles only
+my $minSNPAltReads = 2;
 my $useAdaptiveQual = 0.0; #adaptive quality filtering in vcf2fna (based on depth)? Default: 0 (deactivated)
 my $depthFilterScale =0.15; # if DP < mean contig depth *x, filter. Default: 0.15
 my $indelRange = 5; #SNPs in range of X bp indels will be excluded
@@ -8321,7 +8328,7 @@ sub createConsFastas{
 	}
 	# Keep the same SNP thresholds for primary-only and supported read sets.
 	my $skipTerm = $noIndels ? " -skipINDELs" : "";
-	my $commonOpt = "-t 1$skipTerm -minCallDepth $minSNPDepth -minCallQual $minSNPCallQual"
+	my $commonOpt = "-t 1$skipTerm -minCallDepth $minSNPDepth -minAltReads $minSNPAltReads -minCallQual $minSNPCallQual"
 		." -minCallQualAdaptive $useAdaptiveQual"
 		." -depthFilterScale $depthFilterScale -indelRange $indelRange";
 	my $cmd = "$vcf2fnaBin -seqPlatform ".shellQuote(join(',', @platforms))." $commonOpt"

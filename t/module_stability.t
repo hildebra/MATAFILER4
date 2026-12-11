@@ -227,6 +227,33 @@ like($mpileup_command, qr/test -s $quoted_mpileup_chunk && bcftools index -f $qu
 	'each mpileup VCF chunk is indexed before concat');
 unlike($mpileup_command, qr/INFO\/(?:PV4|FS|IDV|MQ0F|BQBZ|SCBZ|RPBZ|MQBZ)/,
 	'bcftools command does not pass obsolete or automatic INFO fields as requested annotations');
+# short reads (4.2.34): multi-allelic caller with every ALT, so minor alleles reach vcf2fna; --variants-only
+# would keep only ALT genotypes, so records without an ALT are removed by view -e instead
+like($mpileup_command, qr/\| bcftools call +--ploidy 1 -m -A -M /,
+	'short reads are called with the multi-allelic caller and all ALT alleles');
+unlike($mpileup_command, qr/--variants-only/,
+	'the multi-allelic call keeps sites whose genotype is REF but which hold a minor allele');
+like($mpileup_command, qr/\| bcftools view -e 'ALT="\."' -Oz -o \Q$root\E\/mpileup-chunk\.0\.vcf\.gz - /,
+	'records without any ALT are removed from the chunk VCF');
+
+my $ont_command;
+{
+	no warnings 'redefine';
+	local *Mods::SNP::getProgPaths = sub { return $_[0] };
+	my (undef, undef, $command) = Mods::SNP::pileupcall(
+		["$root/input.cram"], '', {
+			assembly => $split_reference, nodeTmpD => $root, smpl => 'sample',
+			qsubDir => $pileup_bed_dir, runLocal => 1, JNUM => 1,
+			SNPcaller => 'MPI', overwrite => 0, deferRegionPlanning => 0,
+			SeqTech => 'ONT', run2ctg => 1, rdep => '', normIndels => 1,
+		}, {}, $root, "$root/ont-chunk", 1, ["ctgA\t0\t10\n"], 1,
+	);
+	$ont_command = $command;
+}
+like($ont_command, qr/ -X ont /, 'nanopore reads use bcftools\' ONT profile');
+like($ont_command, qr/\| bcftools call +--ploidy 1 -c -M --threads 0 -Ou --variants-only +\| bcftools view -Oz /,
+	'long reads keep the consensus caller with --variants-only');
+unlike($ont_command, qr/ -m -A | -e 'ALT/, 'long reads get neither the multi-allelic caller nor the ALT filter');
 
 my $pending_bam = '$SLURM_LOCAL_SCRATCH/MF4/sample/sample-smd.bam';
 my ($cram_command, $pending_cram);

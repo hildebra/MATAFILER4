@@ -331,15 +331,32 @@ bcftools' own profiles for long reads do: BAQ lowered the base qualities of read
 many mismatches below Q13, so in stretches where the strain differs from the assembly
 a true SNP got no call and the consensus kept the assembly base. A position with fewer
 reads than `-SNPconsMinDepth` (default 1) is N; `strain_within.pl` rebuilds the
-consensus genes with `-minSNPDepth 2`. The calls record the SNP caller version they
-were made with (since 4.2.29); MATAFILER calls a sample again whose calls have an older
-version or none, as with `-redoAssmblConsSNP 1`. `-SNPredoOutdated 0` keeps such calls.
+consensus genes with `-minSNPDepth 2`, and an ALT allele needs at least two reads
+(vcf2fna `-minAltReads 2`, since strain_within 1.73). The calls record the SNP caller
+version they were made with (since 4.2.29); MATAFILER calls a sample again whose calls
+have an older version or none, as with `-redoAssmblConsSNP 1`. `-SNPredoOutdated 0`
+keeps such calls.
+
+Since 4.2.34 (SNP caller version 2), bcftools calls short reads with its multi-allelic
+caller (`call -m -A`): every allele the reads show reaches vcf2fna, which writes a
+minor allele, or a site where no allele holds a read majority, as N. Before, the
+consensus caller (`call -c --variants-only`) reported only sites where the majority
+differed from the assembly, and vcf2fna wrote the assembly base at the others. On
+simulated *S. epidermidis* strains mapped to one reference strain (vcf2fna 0.45),
+consensus errors per 100 kb fell from 4.90 to 3.42 for pure strains at 2-5x, from 4.49
+to 3.65 at 10-40x, and from 34.0 to 19.4 in two-strain mixtures at 20x; in mixtures
+0.15-0.35 percentage points fewer bases are called, because minor-strain alleles
+become N. The VCF holds
+every site with an ALT, minor alleles included (about 7x more records and 10x the size
+of a `-c` VCF; records without any ALT are removed), so the `SNP_Num` and `SNPsPerMbp`
+statistics now count minor alleles too; `SNP_Passed` still counts passing majority SNPs.
+Long reads (`SeqTech` ONT or PB) keep the consensus caller.
 
 The three callers (`-SNPcaller`) differ in what they report:
 
 | Caller | Reads | Reports |
 |---|---|---|
-| `MPI` (default; bcftools, haploid consensus caller) | all | sites where the majority allele differs from the assembly. A minority allele is not reported until it is the majority. With ONT reads (preset `-X ont`) no indels |
+| `MPI` (default; bcftools, haploid) | all | short reads (multi-allelic caller, `call -m -A`, since 4.2.34): every site with an ALT allele in the reads, major and minor; vcf2fna masks minor alleles as N. Long reads (consensus caller, `call -c`): sites where the majority allele differs from the assembly; a minority allele is not reported until it is the majority. With ONT reads (preset `-X ont`) no indels |
 | `FB` (FreeBayes, pooled-continuous mode) | all | alleles in at least 10 % of the reads (`-F 0.1`), major and minor (not part of the test below) |
 | `CL3` (Clair3 2.0.6, environment `MF4clair3`) | best for ONT and PacBio HiFi | major and minor alleles (down to about 8 % of the reads), SNPs and indels, with `AD` and `AF` |
 

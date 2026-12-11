@@ -20,7 +20,9 @@ our @EXPORT_OK = qw(SNPconsensus_vcf SVcall_vcf estimateConsensusCores
 # calls a sample again whose stone holds an older version or none (-SNPredoOutdated 1, the default).
 #  1: MATAF4 4.2.29, with the calls of 4.2.28: discarded alignments taken back (-SNPreadmitFilter),
 #     mpileup MAPQ 20, Q13, --count-orphans, no BAQ for short reads (calls before 4.2.29 record no version)
-our $SNP_CALLER_VERSION = 1;
+#  2: MATAF4 4.2.34: short reads called with bcftools call -m -A, records without ALT removed: minor alleles
+#     reach vcf2fna (0.45), which masks them as N
+our $SNP_CALLER_VERSION = 2;
 
 # SNP caller version recorded in a completion stone; 0 if there is none (calls made before MATAF4 4.2.29)
 sub snpStoneVersion {
@@ -243,14 +245,21 @@ sub pileupcall{
 	# applicable and are not valid values for mpileup's --annotate option.
 	my $bcfAllOpts = " -Ou --min-BQ $minBQ -d 12000 --threads $threads --min-MQ $minMQ --count-orphans -a FORMAT/DP,FORMAT/AD,FORMAT/ADF,FORMAT/ADR,FORMAT/SP";
 	#--skip-indels #--count-orphans -a DP,AD,ADF,ADR,SP
-	my $bcftCallOpts = " --ploidy 1 -c -M --threads 0 -Ou "; #--multiallelic-caller  -> replaced with -c (consensus caller)
-	$bcftCallOpts .= "--variants-only " if ($varsOnly);
-	#$bcftCallOpts .= "-O z " ;# if ($normalizeIndel);
+	my $technology = ($tag eq "sup-") ? ($SNPIHR->{SeqTechSuppl} // "") : ($SNPIHR->{SeqTech} // "");
+	my $longReads = ($technology eq "ONT" || $technology eq "PB") ? 1 : 0;
+	#short reads: multi-allelic caller with every ALT the reads show (-A), so minor alleles and ties reach
+	#vcf2fna, which masks them as N (since 4.2.34; simulated strains, vcf2fna 0.45: pure 2-5x 4.90 -> 3.42
+	#consensus errors per 100 kb, mixtures at 20x 34.0 -> 19.4). With -m, --variants-only keeps only sites whose
+	#genotype is ALT and would drop the minor alleles: records without any ALT are removed with view -e instead.
+	#Long reads keep the consensus caller (-c): -m was not tested with their error rates.
+	my $bcftCallOpts = $longReads
+		? " --ploidy 1 -c -M --threads 0 -Ou ".($varsOnly ? "--variants-only " : "")
+		: " --ploidy 1 -m -A -M --threads 0 -Ou ";
+	my $callViewOpts = (!$longReads && $varsOnly) ? " -e 'ALT=\".\"'" : "";
 	#-B (no BAQ) for short reads, as bcftools' own ont, pacbio-ccs and bgi profiles do: BAQ lowers the base
 	#qualities of reads with many mismatches below --min-BQ, so in stretches where the strain differs from the
 	#assembly a true SNP got no call and the consensus kept the assembly base (since 4.2.28; simulated strains at
 	#10-40x with taken-back alignments: 11.3 -> 4.5 consensus errors per 100 kb, no more false SNPs)
-	my $technology = ($tag eq "sup-") ? ($SNPIHR->{SeqTechSuppl} // "") : ($SNPIHR->{SeqTech} // "");
 	if ($technology eq "ONT"){$bcfAllOpts.=" -X ont ";
 	} elsif ($technology eq "PB"){$bcfAllOpts.=" -X pacbio-ccs ";
 	} else{$bcfAllOpts.=" -X illumina -B ";}
@@ -300,7 +309,7 @@ sub pileupcall{
 			} elsif ($useFB){
 				$cmd2 .= " -t $bedF $tarR->[0] | $bcftBin view -Oz -o $chunkFile - && test -s $chunkFile && $bcftBin index -f $chunkFile && test -s $chunkFile.csi && rm -f $bedF $locXtrCmd\n";
 			}else{
-				$cmd2 .= " -R $bedF $tarR->[0] | $bcftBin call $bcftCallOpts | $bcftBin view -Oz -o $chunkFile - && test -s $chunkFile && $bcftBin index -f $chunkFile && test -s $chunkFile.csi && rm -f $bedF $locXtrCmd\n";
+				$cmd2 .= " -R $bedF $tarR->[0] | $bcftBin call $bcftCallOpts | $bcftBin view$callViewOpts -Oz -o $chunkFile - && test -s $chunkFile && $bcftBin index -f $chunkFile && test -s $chunkFile.csi && rm -f $bedF $locXtrCmd\n";
 			}
 		} else {
 			die "incomplete control structure SNP.pm\n";

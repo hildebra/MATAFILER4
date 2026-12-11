@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-11 — MATAF4 4.2.34, strain_within 1.73, vcf2fna 0.45: short-read consensus SNPs from bcftools' multi-allelic caller
+
+- **Problem:** short-read consensus SNPs (`-SNPcaller MPI`) were called with `bcftools call -c --variants-only`, which writes a record only where the reads' majority differs from the assembly. vcf2fna never saw a minor allele or a tie and wrote the assembly base there, also where most reads came from another strain.
+- **Fix:**
+  - `Mods/SNP.pm` (`pileupcall`): short reads are called with `bcftools call -m -A` (every ALT the reads show), and records without any ALT are removed with `bcftools view -e 'ALT="."'`. `--variants-only` is not used with `-m`: it keeps only sites whose genotype is ALT, which drops the minor alleles (in a test sample, `-m -A -v` wrote the same 5,767 records as `-c -v`; with `view -e`, 42,381 remain, 36,614 of them minor alleles with genotype REF). Long reads (`SeqTech` ONT or PB) keep `call -c --variants-only`: `-m` was not tested with their error rates. FreeBayes (`FB`), Clair3 (`CL3`), `bcftools concat -a` and `norm -f` are unchanged; the second-mapping consensus uses the same `pileupcall` and changes too.
+  - `bin/vcf2fna` 0.45 (was 0.44; static build): masks minor alleles and sites without a read majority as N, and skips ALT `.` records (see vcf2fna's changelog).
+  - `$SNP_CALLER_VERSION` 2 (was 1).
+  - `strain_within.pl` 1.73 (`createConsFastas`): consensus genes are rebuilt with vcf2fna `-minAltReads 2`. When a sample's strain is the reference (the usual case for a sample mapped to its own assembly), vcf2fna's ALT-quality baseline is a file mean set by error alleles, so single-read errors passed as minor alleles: about 30,000 bases of a 2.5 Mb benchmark sample became N (called 89.03 % instead of 89.25 %). With the option, called bases are at the `-c` level again. At `-minSNPDepth 2` one ALT read cannot be the majority, so it acts on minor alleles only. `Mods/SNP.pm`'s own vcf2fna run (statistics, `-minCallDepth 1`) is unchanged.
+- **Results** (vcf2fna precision benchmark: reads simulated from *S. epidermidis* strains, mapped to one reference strain, strain_within.pl's vcf2fna options, vcf2fna 0.45), consensus errors per 100 kb `-c` → `-m -A` (called %):
+  - sample strain = reference: 0 → 0 (89.26 → 89.25)
+  - pure strains 1x: 6.60 → 3.18; 2-5x: 4.90 → 3.42; 10-40x: 4.49 → 3.65 (false SNPs 101 → 157, true SNPs written as the reference base 496 → 326)
+  - two-strain mixtures 20x: 34.01 → 19.39 (98.52 → 98.17 % called); 80/20: 21.50 → 10.89 (96.38 → 96.23 %): minor-strain alleles become N
+  - SNP recall unchanged or higher (mixtures 80/20: 0.777 → 0.801)
+  - with vcf2fna 0.44 the gain is smaller (pure 2-5x: 4.76; mixtures 80/20: 15.39)
+- **Cost** (one sample, 2.5 Mb, 20x): `bcftools call` 0.8 s → 4.7 s (mpileup 15.4 s unchanged); chunk VCF 5,767 → 42,381 records, 0.12 → 1.13 MB.
+- **Statistics:** `SNP_Num` and `SNPsPerMbp` count every SNP record vcf2fna reads, now minor alleles included (in the test sample 42,381 instead of 5,767). `SNP_Passed` still counts passing majority SNPs. For MG-STK users: gene F=/CSP now see minor alleles (mixtures at 20x: genes with CSP > 0.01 from 0.5 % to 10.5 %, none above 0.1).
+- **Existing runs:** with `-SNPredoOutdated 1` (the default) the next MATAF4 run calls the consensus SNPs of every sample again (SNP directory and consensus genes removed, so strain_within.pl rebuilds them from the new VCF); the completion signature changes, so finished samples reopen once. Long-read samples are called again too and get the same calls. `-SNPredoOutdated 0` keeps the old calls, but strain_within.pl would then mix `-c` and `-m` calls in one tree.
+- **Not benchmarked:** long reads (kept on `-c`); indels (strain_within.pl runs with `-skipINDELs`).
+- Docs: `docs/usage.md` (consensus SNP paragraph, `MPI` row of the caller table), `docs/flag_reference.md` and `README.md` (versions).
+- Tests: `t/module_stability.t` (short reads: `call -m -A`, no `--variants-only`, `view -e 'ALT="."'`; ONT: `-c --variants-only`, no filter); `t/strain_controller_audit.t` (`-minAltReads 2` in both consensus command paths); new `t/snp_multiallelic_call.t` runs the generated chunk command with a real bcftools on a small BAM (a 2-of-10 minor allele is kept with genotype 0, REF-only sites are removed, no record without an ALT; the ONT command reports no minor allele) and the shipped vcf2fna on its VCF (minor allele and tie N, major SNP ALT, a single-read ALT stays REF with `-minAltReads 2`); it skips itself without samtools and bcftools (set `MF4_MAPPER_BIN`).
+
 ## 2026-12-11 — MATAF4 4.2.33: GSAdownload reads GSA's run table
 
 - **Problem:** in 4.2.32, GSA rows had no sequencing platform (an empty `SeqTech` meant Illumina, also for nanopore data), no library strategy (`--exclude-strategy AMPLICON` did not apply), no archive file sizes, and only `CRA…` and `CRA…/CRR…` accessions, because GSA's run table on `ngdc.cncb.ac.cn` refuses wget's own user agent (HTTP 445). A test showed the host answers a client that names itself.

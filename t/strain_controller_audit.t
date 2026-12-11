@@ -64,7 +64,7 @@ our ($onlyMSA, $strictBackbone, $phyloProg, $onlySubmit, $recalcTrees, $reSubmit
 	$SaSe, $leanOnlySubmitResume,
 	$legacyWorkflowHeartbeatPath, $legacyWorkflowFailurePath,
 	$lSNPdir, $lConsVCF, $lConsVCFsup, $lMAPdir, $bamDepthFsuffix,
-	$bamDepthFsuffixSup, $noIndels, $minSNPDepth, $minSNPCallQual,
+	$bamDepthFsuffixSup, $noIndels, $minSNPDepth, $minSNPAltReads, $minSNPCallQual,
 	$useAdaptiveQual, $depthFilterScale, $indelRange, $SNPconsLOGs);
 our (@specis, %SIdirs, %ConspecificMGS, %persistentMGSInputStateCache,
 	%scratchMGSInputStateCache, %map, %staged, %legacyLocusMGS, %stagedShardHandoff);
@@ -309,9 +309,10 @@ subtest 'Consensus command simplification preserves primary and hybrid options' 
 		$StrainControllerFixture::lConsVCFsup, $StrainControllerFixture::lMAPdir,
 		$StrainControllerFixture::bamDepthFsuffix, $StrainControllerFixture::bamDepthFsuffixSup) =
 		('SNP', 'primary.vcf', 'support.vcf', '/mapping', '.depth', '.support.depth');
-	($StrainControllerFixture::minSNPDepth, $StrainControllerFixture::minSNPCallQual,
+	($StrainControllerFixture::minSNPDepth, $StrainControllerFixture::minSNPAltReads,
+		$StrainControllerFixture::minSNPCallQual,
 		$StrainControllerFixture::useAdaptiveQual, $StrainControllerFixture::depthFilterScale,
-		$StrainControllerFixture::indelRange) = (1, 3, 0, 0.1, 5);
+		$StrainControllerFixture::indelRange) = (1, 2, 3, 0, 0.1, 5);
 	$StrainControllerFixture::SNPconsLOGs = "$tmp/consensus log.txt";
 	for my $case (['', '', 'ill'], ['miSeq', 'PB:reads', 'ill,PB'],
 		['ill', 'ONT:reads', 'ill,ONT'], ['ONT', '', 'ONT'],
@@ -332,8 +333,8 @@ subtest 'Consensus command simplification preserves primary and hybrid options' 
 			}
 			is($options{'-seqPlatform'}, $platforms, 'platform ordering and normalization are unchanged');
 			is($hasSkip || 0, $skip, 'indel flag follows the requested policy');
-			is_deeply([@options{qw(-minCallDepth -minCallQual -minCallQualAdaptive -depthFilterScale -indelRange)}],
-				[1, 3, 0, 0.1, 5], 'both command paths retain identical SNP thresholds');
+			is_deeply([@options{qw(-minCallDepth -minAltReads -minCallQual -minCallQualAdaptive -depthFilterScale -indelRange)}],
+				[1, 2, 3, 0, 0.1, 5], 'both command paths retain identical SNP thresholds');
 			is($options{'-inVCF'}, "$dir/SNP/primary.vcf".($support ? ",$dir/SNP/support.vcf" : ''),
 				'VCF paths remain a correctly quoted paired argument');
 			is($options{'-depthF'}, "$dir/mapping/sample.depth".($support ? ",$dir/mapping/sample.support.depth" : ''),
