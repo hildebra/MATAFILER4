@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-11 — MATAF4 4.2.33: GSAdownload reads GSA's run table
+
+- **Problem:** in 4.2.32, GSA rows had no sequencing platform (an empty `SeqTech` meant Illumina, also for nanopore data), no library strategy (`--exclude-strategy AMPLICON` did not apply), no archive file sizes, and only `CRA…` and `CRA…/CRR…` accessions, because GSA's run table on `ngdc.cncb.ac.cn` refuses wget's own user agent (HTTP 445). A test showed the host answers a client that names itself.
+- **Fix:** `secScripts/fileManage/ENASRAdl.pl`:
+  - The GSA requests to `ngdc.cncb.ac.cn` send the user agent `MATAFILER4` (`fetch_url` takes `user_agent` and `post_data`). Projects come from `search/getRunInfoByCra`; experiments, samples and BioProjects (`CRX…`, `SAMC…`, `PRJC*…`) from `search/getRunInfo`; a bare run's project (`CRR…`) from GSA's search page.
+  - From the table: the runs, their file locations (storage area), byte counts (checked after download), platform (SeqTech, as for ENA; runs of different technologies in one sample are refused) and library strategy (`--exclude-strategy`/`--library-strategy`, now shared by ENA and GSA in `strategy_selected`/`report_strategies`). The MD5s still come from the project's `md5sum.txt` in the area the table names. The CSV parser handles quoted fields with commas and quotes.
+  - When the table fails or has no runs for a `CRA…` or `CRA…/CRR…` request, the project is downloaded from `md5sum.txt` alone as in 4.2.32, with a warning (no platform, sizes or strategy). The other accession types need the table and stop with its error. A table with 9999 runs (GSA's limit) is refused rather than taken as complete.
+- **Existing downloads:** a validated download is reused as before; its manifest keeps the platform it was made with.
+- Docs: `docs/mapping_files.md` (accessions, example map, run table, fallback).
+- Tests: `t/ena_sra_download.t` (the fake metadata host refuses requests without a non-wget user agent; run table with paired, AMPLICON and BAM-only runs; strategy exclusion; sizes and platform from the table; single run from its project's table; bare run through the search page; sample through `getRunInfo`; nanopore maps to ONT; Illumina and nanopore in one sample refused; size mismatch refused; the 4.2.32 tests now cover the fallback). Live: `CRR300975`, `SAMC430391` and `CRA004499/CRR301002` were downloaded through the run table, detected as ONT, with sizes and MD5s matching GSA's.
+
 ## 2026-12-11 — MATAF4 4.2.32: map column GSAdownload downloads public reads from CNCB-NGDC GSA
 
 - **Problem:** MATAFILER4 could download public reads only from ENA and NCBI SRA (`ENAdownload`, `SRAdownload`), not from the Genome Sequence Archive of the China National Center for Bioinformation (CNCB-NGDC GSA), where many Chinese metagenome studies are deposited.

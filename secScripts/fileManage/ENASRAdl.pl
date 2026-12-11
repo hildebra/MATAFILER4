@@ -56,11 +56,13 @@ would select nothing.
 
 ENA downloads use the ENA Portal API and verify archive-supplied byte counts
 and MD5 checksums. SRA downloads use NCBI prefetch, vdb-validate and
-fasterq-dump. GSA (CNCB-NGDC Genome Sequence Archive) downloads take a
-project (CRA000000) or runs of a project (CRA000000/CRR000000); the files
-and their MD5 checksums come from the project's md5sum.txt on
-download.cncb.ac.cn. GSA gives no platform or library strategy there, so
-the strategy filters do not apply to it and SeqTech defaults to illumina.
+fasterq-dump. GSA (CNCB-NGDC Genome Sequence Archive) downloads take
+CRA, CRR, CRX, SAMC or PRJC* accessions, or runs with their project
+(CRA000000/CRR000000). Runs, sizes, platform and library strategy come
+from GSA's run table on ngdc.cncb.ac.cn, the MD5 checksums from the
+project's md5sum.txt on download.cncb.ac.cn. If the run table fails, CRA
+and CRA/CRR accessions are downloaded from md5sum.txt alone (no platform:
+SeqTech defaults to illumina; no strategy filters).
 Every gzip FASTQ is decompressed and structurally validated before an
 atomic completion manifest is published.
 USAGE
@@ -261,16 +263,20 @@ sub url_encode {
 	return $value;
 }
 
+# Options: post_data (sent as a POST body), user_agent.
 sub fetch_url {
-	my ($url, $destination) = @_;
+	my ($url, $destination, %options) = @_;
 	my $temporary = "$destination.part.$$";
 	unlink $temporary if -e $temporary;
+	my @extra;
+	push @extra, '--post-data', $options{post_data} if defined $options{post_data};
+	push @extra, '--user-agent', $options{user_agent} if defined $options{user_agent};
 	# GSA's download host refuses or resets a share of connections at random;
 	# wget retries a refused connection only with --retry-connrefused.
 	run_checked(
 		wget_tool(), '--quiet', '--https-only', '--tries', $opt{retries},
 		'--retry-connrefused', '--waitretry', '10',
-		'--timeout', '60', '--output-document', $temporary, $url,
+		'--timeout', '60', @extra, '--output-document', $temporary, $url,
 	);
 	die "Download produced an empty file: $url\n" unless -s $temporary;
 	rename $temporary, $destination
@@ -341,14 +347,52 @@ sub obtain_record {
 	return $record;
 }
 
+# Library-strategy selection (--exclude-strategy, --library-strategy) for the
+# archives whose metadata gives one (ENA, GSA's run table).
+my (%strategy_seen, %strategy_dropped);
+my %drop_strategy = map { uc($_) => 1 }
+	grep { $_ ne '' } split /\s*,\s*/, ($opt{exclude_strategy} || '');
+my %keep_strategy = map { uc($_) => 1 }
+	grep { $_ ne '' } split /\s*,\s*/, ($opt{library_strategy} || '');
+
+sub strategy_selected {
+	my ($strategy) = @_;
+	$strategy = uc($strategy || 'UNKNOWN');
+	$strategy_seen{$strategy}++;
+	if ((%keep_strategy && !$keep_strategy{$strategy}) || $drop_strategy{$strategy}) {
+		$strategy_dropped{$strategy}++;
+		return 0;
+	}
+	return 1;
+}
+
+sub report_strategies {
+	my ($archive) = @_;
+	if (%strategy_seen) {
+		print "$archive library_strategy: "
+			.join(', ', map { "$_: $strategy_seen{$_}" }
+				sort keys %strategy_seen)."\n";
+	}
+	if (%strategy_dropped) {
+		print 'Excluded by library_strategy: '
+			.join(', ', map { "$_: $strategy_dropped{$_}" }
+				sort keys %strategy_dropped)."\n";
+	} elsif (keys(%strategy_seen) > 1
+			&& !length($opt{exclude_strategy} || '')
+			&& !length($opt{library_strategy} || '')) {
+		#a mixed study with no selection is the case that silently
+		#assembles amplicon reads, so say so plainly
+		warn "This accession mixes several library strategies and no "
+			."selection was requested; every run above will be "
+			."downloaded. Use --exclude-strategy AMPLICON to drop "
+			."amplicon runs.\n";
+	}
+}
+
 sub download_ena {
 	my (@files, @platforms);
 	my (%runs, %filenames);
-	my (%strategy_seen, %strategy_dropped, @no_files);
-	my %drop_strategy = map { uc($_) => 1 }
-		grep { $_ ne '' } split /\s*,\s*/, ($opt{exclude_strategy} || '');
-	my %keep_strategy = map { uc($_) => 1 }
-		grep { $_ ne '' } split /\s*,\s*/, ($opt{library_strategy} || '');
+	my @no_files;
 	for my $requested (@{$accessions}) {
 		my $report = File::Spec->catfile(
 			$opt{output_dir}, ".ena-report-$requested-$$.tsv",
@@ -382,16 +426,7 @@ sub download_ena {
 			next if $runs{$run}++;
 			my $platform = $values[$column{instrument_platform}] || '';
 			my $layout = $values[$column{library_layout}] || '';
-			my $strategy = uc($values[$column{library_strategy}] || 'UNKNOWN');
-			$strategy_seen{$strategy}++;
-			if (%keep_strategy && !$keep_strategy{$strategy}) {
-				$strategy_dropped{$strategy}++;
-				next;
-			}
-			if ($drop_strategy{$strategy}) {
-				$strategy_dropped{$strategy}++;
-				next;
-			}
+			next unless strategy_selected($values[$column{library_strategy}]);
 			my @uris = split /;/, ($values[$column{fastq_ftp}] || '');
 			my @md5s = split /;/, ($values[$column{fastq_md5}] || '');
 			my @bytes = split /;/, ($values[$column{fastq_bytes}] || '');
@@ -434,25 +469,7 @@ sub download_ena {
 		unlink $report;
 		die "ENA returned no read runs for accession $requested\n" unless $rows;
 	}
-	if (%strategy_seen) {
-		print 'ENA library_strategy: '
-			.join(', ', map { "$_: $strategy_seen{$_}" }
-				sort keys %strategy_seen)."\n";
-	}
-	if (%strategy_dropped) {
-		print 'Excluded by library_strategy: '
-			.join(', ', map { "$_: $strategy_dropped{$_}" }
-				sort keys %strategy_dropped)."\n";
-	} elsif (keys(%strategy_seen) > 1
-			&& !length($opt{exclude_strategy} || '')
-			&& !length($opt{library_strategy} || '')) {
-		#a mixed study with no selection is the case that silently
-		#assembles amplicon reads, so say so plainly
-		warn "This accession mixes several library strategies and no "
-			."selection was requested; every run above will be "
-			."downloaded. Use --exclude-strategy AMPLICON to drop "
-			."amplicon runs.\n";
-	}
+	report_strategies('ENA');
 	warn 'Skipped '.scalar(@no_files)." run(s) with no downloadable "
 		."files: ".join(', ', @no_files)."\n" if @no_files;
 	die "No runs remain after selection; check the library_strategy "
@@ -631,18 +648,119 @@ sub download_sra {
 	return (\@files, \@platforms);
 }
 
-# GSA (CNCB-NGDC Genome Sequence Archive). Each project (CRA) has an
-# md5sum.txt on the public download host that lists every file of every run
-# (/CRA000000/CRR000000/CRR000000_f1.fq.gz) with its MD5. A project lives in
-# one of several storage areas, so those are tried in turn.
+# GSA (CNCB-NGDC Genome Sequence Archive).
+# - The runs, their files and sizes, platform, layout and library strategy
+#   come from GSA's run table on ngdc.cncb.ac.cn (not a documented API). That
+#   host refuses wget's own user agent (HTTP 445) but not a client that names
+#   itself, so these requests say MATAFILER4.
+# - The MD5 checksums come from the project's md5sum.txt on the download host,
+#   which lists every file of every run (/CRA000000/CRR000000/CRR000000_f1.fq.gz).
+#   A project lives in one of several storage areas (gsa, gsa2, ...).
+# - When the run table fails or has no runs, a project (CRA) or its runs
+#   (CRA/CRR) are still downloaded from md5sum.txt alone, without platform,
+#   sizes or library strategy.
 my $gsa_host = 'https://download.cncb.ac.cn';
+my $gsa_meta = 'https://ngdc.cncb.ac.cn/gsa';
+my $gsa_agent = 'MATAFILER4';
 my @gsa_areas = qw(gsa gsa2 gsa3 gsa4 gsa5 gsa6 gsa1);
+my $gsa_table_limit = 9999;
+my @gsa_columns = qw(Run FileName FileSize Download_path LibraryStrategy LibraryLayout Platform);
 
-sub gsa_project_files {
+sub slurp_and_remove {
+	my ($path) = @_;
+	open my $fh, '<', $path or die "Cannot read $path: $!\n";
+	local $/;
+	my $text = <$fh>;
+	close $fh;
+	unlink $path;
+	return $text;
+}
+
+# CSV as GSA writes it: fields in double quotes may hold commas, newlines and
+# doubled quotes.
+sub parse_csv {
+	my ($text) = @_;
+	$text =~ s/^\xEF\xBB\xBF//;
+	$text =~ s/\r\n/\n/g;
+	my (@rows, @row);
+	pos($text) = 0;
+	while (pos($text) < length $text) {
+		if ($text =~ /\G"((?:[^"]|"")*)"/gc) {
+			(my $value = $1) =~ s/""/"/g;
+			push @row, $value;
+		} else {
+			$text =~ /\G([^,\n"]*)/gc;
+			push @row, $1;
+		}
+		next if $text =~ /\G,/gc;
+		if ($text =~ /\G\n/gc || pos($text) >= length $text) {
+			push @rows, [@row];
+			@row = ();
+			next;
+		}
+		die "Malformed CSV near '".substr($text, pos($text), 40)."'\n";
+	}
+	return \@rows;
+}
+
+sub gsa_table {
+	my ($label, $url, $post) = @_;
+	my $file = File::Spec->catfile($opt{output_dir}, ".gsa-table-$$.csv");
+	fetch_url($url, $file, user_agent => $gsa_agent, post_data => $post);
+	my $rows = parse_csv(slurp_and_remove($file));
+	my $header = shift @{$rows};
+	die "GSA's run table for $label is empty\n" unless $header && @{$header};
+	my @missing = grep { my $name = $_; !grep { $_ eq $name } @{$header} } @gsa_columns;
+	die "GSA's run table for $label lacks ".join(', ', @missing)
+		." (has its format changed?)\n" if @missing;
+	my @records;
+	for my $row (@{$rows}) {
+		my %record;
+		@record{@{$header}} = map { defined($_) ? $_ : '' } @{$row}[0 .. $#{$header}];
+		push @records, \%record if $record{Run} ne '';
+	}
+	die "GSA's run table for $label has $gsa_table_limit runs, the most GSA returns; "
+		."name smaller accessions\n" if @records >= $gsa_table_limit;
+	return \@records;
+}
+
+sub gsa_project_table {
 	my ($project) = @_;
+	return gsa_table($project, "$gsa_meta/search/getRunInfoByCra",
+		"searchTerm=$project&totalDatas=$gsa_table_limit&downLoadCount=$gsa_table_limit");
+}
+
+# Experiment (CRX), sample (SAMC) and BioProject (PRJC*) accessions
+sub gsa_lookup_table {
+	my ($id) = @_;
+	return gsa_table($id, "$gsa_meta/search/getRunInfo",
+		'searchTerm=%26quot%3B'.$id.'%26quot%3B'
+		."&totalDatas=$gsa_table_limit&downLoadCount=$gsa_table_limit");
+}
+
+sub gsa_project_of_run {
+	my ($run) = @_;
+	my $page = File::Spec->catfile($opt{output_dir}, ".gsa-search-$run-$$.html");
+	eval { fetch_url("$gsa_meta/search?searchTerm=$run", $page, user_agent => $gsa_agent); 1 }
+		or die "GSA's search page did not answer for run $run; give it with its project "
+			."as CRA000000/$run. $@";
+	my %projects = map { $_ => 1 } slurp_and_remove($page) =~ m{browse/(CRA\d+)/\Q$run\E\b}g;
+	die "GSA's search page gives ".(keys(%projects) ? 'several projects' : 'no project')
+		." for run $run; give it with its project as CRA000000/$run\n"
+		unless keys(%projects) == 1;
+	return (keys %projects)[0];
+}
+
+# md5sum.txt of a project: {area, runs => {CRR => [{filename, md5}]}, order => [CRR...]}.
+# With an area, only that one is read; without, the areas are tried in turn.
+my %gsa_listing;
+sub gsa_listing {
+	my ($project, $known_area) = @_;
+	my $key = $project.'/'.($known_area || '');
+	return $gsa_listing{$key} if $gsa_listing{$key};
 	my $listing = File::Spec->catfile($opt{output_dir}, ".gsa-md5-$project-$$.txt");
 	my $area;
-	AREA: for my $candidate (@gsa_areas) {
+	AREA: for my $candidate ($known_area ? ($known_area) : @gsa_areas) {
 		for my $attempt (1 .. $opt{retries}) {
 			my $fetched = eval {
 				fetch_url("$gsa_host/$candidate/$project/md5sum.txt", $listing); 1;
@@ -656,13 +774,11 @@ sub gsa_project_files {
 				if $attempt == $opt{retries};
 		}
 	}
-	die "GSA lists no md5sum.txt for $project in any storage area ("
-		.join(', ', @gsa_areas).") of $gsa_host: is it a public, released CRA project?\n"
-		unless defined $area;
-	open my $fh, '<', $listing or die "Cannot read GSA file list $listing: $!\n";
+	die "GSA lists no md5sum.txt for $project in storage area(s) "
+		.join(', ', $known_area ? ($known_area) : @gsa_areas)
+		." of $gsa_host: is it a public, released CRA project?\n" unless defined $area;
 	my (%runs, @order);
-	while (my $line = <$fh>) {
-		$line =~ s/\r?\n$//;
+	for my $line (split /\r?\n/, slurp_and_remove($listing)) {
 		next if $line =~ /^\s*$/;
 		die "Unexpected line in GSA md5sum.txt of $project: $line\n"
 			unless $line =~ m{^([0-9a-fA-F]{32})\s+\*?/?(CRA\d+)/(CRR\d+)/([^/\s]+)\s*$};
@@ -672,10 +788,55 @@ sub gsa_project_files {
 		push @order, $run unless $runs{$run};
 		push @{$runs{$run}}, {filename => $filename, md5 => $md5};
 	}
-	close $fh;
-	unlink $listing;
 	die "GSA md5sum.txt of $project lists no files\n" unless @order;
-	return ($area, \%runs, \@order);
+	return $gsa_listing{$key} = {area => $area, runs => \%runs, order => \@order};
+}
+
+# A run from the run table: its files (with sizes and locations), MD5s from
+# the md5sum.txt of the storage area the table names.
+sub gsa_run_from_table {
+	my ($record) = @_;
+	my $run = $record->{Run};
+	my @names = split /\|/, $record->{FileName};
+	my @sizes = split /\|/, $record->{FileSize};
+	my @paths = split /\|/, $record->{Download_path};
+	die "GSA's run table has inconsistent file, size and location counts for $run\n"
+		unless @names && @names == @sizes && @names == @paths;
+	my (@files, $project, $area);
+	for my $index (0 .. $#names) {
+		die "GSA's run table gives an unexpected location for $run: $paths[$index]\n"
+			unless $paths[$index] =~ m{^(?:ftp|https?)://download\.(?:big|cncb)\.ac\.cn/(gsa\d*)/(CRA\d+)/\Q$run\E/([^/]+)$};
+		my ($file_area, $file_project, $filename) = ($1, $2, $3);
+		die "GSA's run table names $filename for $run, but its location holds $names[$index]\n"
+			unless $filename eq $names[$index];
+		die "GSA's run table puts the files of $run in several projects or areas\n"
+			if defined($project) && ($project ne $file_project || $area ne $file_area);
+		($project, $area) = ($file_project, $file_area);
+		die "Invalid GSA byte count for $run/$filename\n"
+			unless $sizes[$index] =~ /^\d+$/ && $sizes[$index] > 0;
+		push @files, {filename => $filename, bytes => 0 + $sizes[$index]};
+	}
+	my $listing = gsa_listing($project, $area);
+	my %md5 = map { $_->{filename} => $_->{md5} } @{$listing->{runs}{$run} || []};
+	for my $file (@files) {
+		$file->{md5} = $md5{$file->{filename}}
+			or die "GSA's md5sum.txt of $project gives no checksum for $run/$file->{filename}\n";
+	}
+	return {
+		run => $run, project => $project, area => $area, files => \@files,
+		platform => $record->{Platform}, layout => uc($record->{LibraryLayout} || ''),
+	};
+}
+
+sub gsa_runs_from_listing {
+	my ($project, $wanted) = @_;
+	my $listing = gsa_listing($project);
+	my @missing = sort grep { $_ ne '*' && !$listing->{runs}{$_} } keys %{$wanted};
+	die "GSA project $project has no run(s) ".join(', ', @missing)."\n" if @missing;
+	return map {
+		{run => $_, project => $project, area => $listing->{area},
+		 files => [map { {%{$_}} } @{$listing->{runs}{$_}}], platform => '', layout => ''}
+	} grep { $wanted->{'*'} || $wanted->{$_} } @{$listing->{order}};
 }
 
 sub gsa_role {
@@ -687,79 +848,120 @@ sub gsa_role {
 }
 
 sub download_gsa {
-	warn "GSA downloads ignore --exclude-strategy and --library-strategy: "
-		."GSA's download host gives no library strategy\n"
-		if length($opt{exclude_strategy} || '') || length($opt{library_strategy} || '');
-	my (%selected, @projects);
+	# what was asked for: runs of projects (CRA, CRA/CRR, CRR) and other accessions
+	my (%selected, @projects, @lookups);
 	for my $requested (@{$accessions}) {
 		my $id = uc $requested;
 		die "GSA-Human accession $requested is controlled access: request it at "
 			."https://ngdc.cncb.ac.cn/gsa-human/ , download it yourself and give "
-			."the files with Path or SmplPrefix\n" if $id =~ m{^HR[ARX]\d+}i;
-		die "GSAdownload takes a GSA project (CRA000000) or runs given with their "
-			."project (CRA000000/CRR000000), not '$requested'\n"
-			unless $id =~ m{^(CRA\d+)(?:/(CRR\d+))?$};
-		my ($project, $run) = ($1, $2);
+			."the files with Path or SmplPrefix\n" if $id =~ m{^HR[ARX]\d+};
+		my ($project, $run);
+		if ($id =~ m{^(CRA\d+)(?:/(CRR\d+))?$}) {
+			($project, $run) = ($1, $2);
+		} elsif ($id =~ m{^CRR\d+$}) {
+			($project, $run) = (gsa_project_of_run($id), $id);
+		} elsif ($id =~ m{^(?:CRX\d+|SAMC\d+|PRJC[A-Z]\d+)$}) {
+			push @lookups, $id;
+			next;
+		} else {
+			die "GSAdownload takes GSA accessions CRA, CRR, CRX, SAMC or PRJC*, "
+				."or runs with their project (CRA000000/CRR000000), not '$requested'\n";
+		}
 		push @projects, $project unless $selected{$project};
 		$selected{$project} ||= {};
-		if (defined $run) {
-			$selected{$project}{$run} = 1 unless $selected{$project}{'*'};
-		} else {
+		if (!defined $run) {
 			$selected{$project} = {'*' => 1};
+		} elsif (!$selected{$project}{'*'}) {
+			$selected{$project}{$run} = 1;
 		}
 	}
-	my (@files, %filenames, @no_files);
+
+	# the runs, from the run table where it answers
+	my (@runs, %run_seen, @without_table);
 	for my $project (@projects) {
-		my ($area, $runs, $order) = gsa_project_files($project);
-		my @wanted = $selected{$project}{'*'} ? @{$order}
-			: grep { $selected{$project}{$_} } @{$order};
-		my @missing = sort grep { $_ ne '*' && !$runs->{$_} } keys %{$selected{$project}};
+		my $table = eval { gsa_project_table($project) };
+		my $error = $@;
+		if (!$table || !@{$table}) {
+			# the first line of the error, without the wget command line
+			my ($reason) = ($error || 'no runs') =~ /^(.*?\(exit code \d+\)|[^\n]*)/;
+			warn "GSA's run table is not available for $project ($reason"
+				."); downloading from its md5sum.txt, without platform, sizes or library strategy\n";
+			push @without_table, $project;
+			push @runs, gsa_runs_from_listing($project, $selected{$project});
+			next;
+		}
+		my %in_table = map { $_->{Run} => 1 } @{$table};
+		my @missing = sort grep { $_ ne '*' && !$in_table{$_} } keys %{$selected{$project}};
 		die "GSA project $project has no run(s) ".join(', ', @missing)."\n" if @missing;
-		for my $run (@wanted) {
-			my @fastqs = grep { $_->{filename} =~ /\.f(?:ast)?q(?:\.gz)?$/i }
-				@{$runs->{$run}};
-			if (!@fastqs) {
-				warn "Skipping run $run of $project: GSA has no FASTQ files for it ("
-					.join(', ', map { $_->{filename} } @{$runs->{$run}}).")\n";
-				push @no_files, $run;
-				next;
-			}
-			$_->{role} = gsa_role($run, $_->{filename}) for @fastqs;
-			if (grep { $_->{role} eq '' } @fastqs) {
-				# Names that do not follow GSA's CRR_f1/CRR_r2 scheme
-				die "Cannot tell the read mates of GSA run $run apart: "
-					.join(', ', map { $_->{filename} } @fastqs)."\n" if @fastqs > 2;
-				@fastqs = sort { $a->{filename} cmp $b->{filename} } @fastqs;
-				my @roles = @fastqs == 1 ? ('single') : qw(r1 r2);
-				$fastqs[$_]{role} = $roles[$_] for 0 .. $#fastqs;
-				warn "GSA run $run: file names do not show the read mates; using "
-					.join(', ', map { "$_->{filename}=$_->{role}" } @fastqs)."\n";
-			}
-			my %count;
-			$count{$_->{role}}++ for @fastqs;
-			die "GSA run $run has unequal read-mate files: "
-				.join(', ', map { $_->{filename} } @fastqs)."\n"
-				if ($count{r1} || 0) != ($count{r2} || 0);
-			my $layout = $count{r1} ? 'PAIRED' : 'SINGLE';
-			for my $file (sort { $a->{filename} cmp $b->{filename} } @fastqs) {
-				die "GSA FASTQ filename collision: $file->{filename}\n"
-					if $filenames{$file->{filename}}++;
-				my $record = {
-					run => $run, filename => $file->{filename}, role => $file->{role},
-					layout => $layout, md5 => $file->{md5},
-					url => "$gsa_host/$area/$project/$run/$file->{filename}",
-				};
-				obtain_record($record, 'GSA');
-				push @files, $record;
-			}
+		push @runs, map { gsa_run_from_table($_) } grep {
+			($selected{$project}{'*'} || $selected{$project}{$_->{Run}})
+				&& !$run_seen{$_->{Run}}++ && strategy_selected($_->{LibraryStrategy})
+		} @{$table};
+	}
+	for my $id (@lookups) {
+		my $table = gsa_lookup_table($id);
+		die "GSA's run table has no runs for $id\n" unless @{$table};
+		push @runs, map { gsa_run_from_table($_) } grep {
+			!$run_seen{$_->{Run}}++ && strategy_selected($_->{LibraryStrategy})
+		} @{$table};
+	}
+	report_strategies('GSA');
+	warn "--exclude-strategy and --library-strategy do not apply to "
+		.join(', ', @without_table)." (no run table)\n"
+		if @without_table
+			&& (length($opt{exclude_strategy} || '') || length($opt{library_strategy} || ''));
+
+	my (@files, @platforms, %filenames, @no_files, %entry_seen);
+	for my $entry (@runs) {
+		my $run = $entry->{run};
+		next if $entry_seen{$run}++;
+		my @fastqs = grep { $_->{filename} =~ /\.f(?:ast)?q(?:\.gz)?$/i } @{$entry->{files}};
+		if (!@fastqs) {
+			warn "Skipping run $run of $entry->{project}: GSA has no FASTQ files for it ("
+				.join(', ', map { $_->{filename} } @{$entry->{files}}).")\n";
+			push @no_files, $run;
+			next;
+		}
+		$_->{role} = gsa_role($run, $_->{filename}) for @fastqs;
+		$fastqs[0]{role} = 'single' if @fastqs == 1 && $entry->{layout} eq 'SINGLE';
+		if (grep { $_->{role} eq '' } @fastqs) {
+			# Names that do not follow GSA's CRR_f1/CRR_r2 scheme
+			die "Cannot tell the read mates of GSA run $run apart: "
+				.join(', ', map { $_->{filename} } @fastqs)."\n" if @fastqs > 2;
+			@fastqs = sort { $a->{filename} cmp $b->{filename} } @fastqs;
+			my @roles = @fastqs == 1 ? ('single') : qw(r1 r2);
+			$fastqs[$_]{role} = $roles[$_] for 0 .. $#fastqs;
+			warn "GSA run $run: file names do not show the read mates; using "
+				.join(', ', map { "$_->{filename}=$_->{role}" } @fastqs)."\n";
+		}
+		my %count;
+		$count{$_->{role}}++ for @fastqs;
+		die "GSA run $run has unequal read-mate files: "
+			.join(', ', map { $_->{filename} } @fastqs)."\n"
+			if ($count{r1} || 0) != ($count{r2} || 0);
+		push @platforms, $entry->{platform} if $entry->{platform} ne '';
+		my $layout = $count{r1} ? 'PAIRED' : 'SINGLE';
+		for my $file (sort { $a->{filename} cmp $b->{filename} } @fastqs) {
+			die "GSA FASTQ filename collision: $file->{filename}\n"
+				if $filenames{$file->{filename}}++;
+			my $record = {
+				run => $run, filename => $file->{filename}, role => $file->{role},
+				layout => $layout, md5 => $file->{md5},
+				url => "$gsa_host/$entry->{area}/$entry->{project}/$run/$file->{filename}",
+			};
+			$record->{bytes} = $file->{bytes} if defined $file->{bytes};
+			obtain_record($record, 'GSA');
+			push @files, $record;
 		}
 	}
 	warn 'Skipped '.scalar(@no_files)." GSA run(s) without FASTQ files: "
 		.join(', ', @no_files)."\n" if @no_files;
-	die "No GSA runs with FASTQ files remain\n" unless @files;
-	print "GSA gives no sequencing platform on its download host; the manifest "
-		."says SeqTech=ill. Declare SeqTech in the map for long reads.\n";
-	return (\@files, []);
+	die "No GSA runs with FASTQ files remain; check the library_strategy breakdown above\n"
+		unless @files;
+	print "GSA's run table was not used for ".join(', ', @without_table)
+		.": no sequencing platform, so SeqTech=ill unless the map declares it.\n"
+		if @without_table;
+	return (\@files, \@platforms);
 }
 
 my ($files, $platforms) = $opt{provider} eq 'ena' ? download_ena()

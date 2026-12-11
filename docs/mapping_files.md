@@ -127,7 +127,7 @@ Sample04	Sample04_dir	Subject02
 | `firstXreadsWr` | no | Write only the first X reads for this sample after processing. | Defaults to `0`, meaning no per-sample limit. |
 | `ENAdownload` | conditional | ENA run, sample, study, or project accession. | Downloads archive FASTQs from EBI and validates ENA byte counts, MD5 checksums, gzip streams, and FASTQ records. |
 | `SRAdownload` | conditional | SRA run, sample, study, or project accession. | Downloads through NCBI SRA Toolkit, validates the SRA object, converts to gzip FASTQ, and validates FASTQ records. |
-| `GSAdownload` | conditional | GSA project (`CRA…`), or runs named with their project (`CRA…/CRR…`). | Downloads FASTQs from the CNCB-NGDC Genome Sequence Archive and validates GSA's MD5 checksums, gzip streams, and FASTQ records. |
+| `GSAdownload` | conditional | GSA project, run, experiment, sample or BioProject accession (`CRA…`, `CRR…`, `CRX…`, `SAMC…`, `PRJCA…`), or a run with its project (`CRA…/CRR…`). | Downloads FASTQs from the CNCB-NGDC Genome Sequence Archive and validates GSA's byte counts, MD5 checksums, gzip streams, and FASTQ records. |
 
 ## Downloading ENA, SRA and GSA samples from a mapping file
 
@@ -161,25 +161,29 @@ The empty `SeqTech` cells are intentional. Technology is inferred from archive
 metadata after the download has been validated.
 
 A map for the CNCB-NGDC Genome Sequence Archive (GSA,
-<https://ngdc.cncb.ac.cn/gsa/>) names a whole project (`CRA…`) or single runs
-together with their project (`CRA…/CRR…`), because the run's project is where
-GSA keeps the file list:
+<https://ngdc.cncb.ac.cn/gsa/>) names projects (`CRA…`), runs (`CRR…`),
+experiments (`CRX…`), samples (`SAMC…`) or BioProjects (`PRJCA…`), or runs
+together with their project (`CRA…/CRR…`):
 
 ```text
 #SmplID	GSAdownload	SeqTech	AssmblGrps
 #OutPath	/path/to/results
 #RunID	public_gsa
-PublicTea1	CRA002976/CRR151603		PublicTea1
-PublicONT1	CRA004499/CRR300975	ONT	PublicONT1
+PublicTea1	CRR151603		PublicTea1
+PublicONT1	SAMC430391		PublicONT1
+PublicONT2	CRA004499/CRR301002	ONT	PublicONT2
 ```
 
-The run's project is shown on its GSA page (`https://ngdc.cncb.ac.cn/gsa/browse/CRA…/CRR…`).
-GSA's download host gives the files and their MD5 checksums but no sequencing
-platform, so an empty `SeqTech` means Illumina: set it for long reads, as for
-`PublicONT1` above. Only public, released GSA data can be downloaded.
-Controlled-access human data (GSA-Human, `HRA…`) needs an approved access request
-at <https://ngdc.cncb.ac.cn/gsa-human/>; download it yourself and give the files
-with `Path` or `SmplPrefix`.
+The runs, their file sizes, platform and library strategy come from GSA's run
+table on `ngdc.cncb.ac.cn`, so an empty `SeqTech` is inferred as for ENA
+(`PublicONT1` becomes `ONT`). The table is not a documented GSA interface. When
+it does not answer for a project (`CRA…` or `CRA…/CRR…`), the project is
+downloaded from its `md5sum.txt` alone, without platform or sizes: an empty
+`SeqTech` then means Illumina, which is why `PublicONT2` sets it. The other
+accession types need the table. Only public, released GSA data can be
+downloaded. Controlled-access human data (GSA-Human, `HRA…`) needs an approved
+access request at <https://ngdc.cncb.ac.cn/gsa-human/>; download it yourself and
+give the files with `Path` or `SmplPrefix`.
 
 ### Mixing local, ENA, SRA, and GSA inputs
 
@@ -213,7 +217,7 @@ column can remain in a mixed map as long as its archive-row cells are empty.
 
 `ENAdownload` and `SRAdownload` accept run, sample, study, or project accessions
 that the selected provider can resolve to public read runs; `GSAdownload` accepts
-`CRA…` and `CRA…/CRR…` (see above). Comma-, semicolon-, or
+the GSA accessions listed above. Comma-, semicolon-, or
 whitespace-separated accessions in one cell are treated as multiple libraries of
 the same MATAFILER sample. Duplicate accessions in that cell are ignored.
 
@@ -246,13 +250,19 @@ Provider-specific validation is as follows:
   MD5 checksums.
 - SRA runs are fetched with `prefetch`, validated with `vdb-validate`, converted
   with `fasterq-dump --split-3`, and compressed with `pigz` or `gzip`.
-- GSA files are listed by the project's `md5sum.txt` on
-  `https://download.cncb.ac.cn/` (the project can be in any of the storage areas
-  `gsa`, `gsa2` … `gsa6`, `gsa1`, which are tried in turn). They are fetched over
-  HTTPS from that host and must match GSA's MD5 checksums. Read mates are told
-  apart by GSA's names (`CRR…_f1.fq.gz`, `CRR…_r2.fq.gz`). Runs with only BAM,
-  SRA or archive files are skipped with a warning. The host refuses or resets a
-  share of connections, which are retried.
+- GSA runs, file locations, byte counts, platform, layout and library strategy
+  come from GSA's run table (`ngdc.cncb.ac.cn/gsa/search/getRunInfoByCra` for
+  projects, `getRunInfo` for experiments, samples and BioProjects; a bare run's
+  project from GSA's search page). That host refuses wget's own user agent, so
+  these requests name themselves `MATAFILER4`. The MD5 checksums come from the
+  project's `md5sum.txt` on `https://download.cncb.ac.cn/`, in the storage area
+  the table names (`gsa`, `gsa2`, …; without the table they are tried in turn).
+  Files are fetched over HTTPS from that host and must match GSA's byte counts
+  (when the table gave them) and MD5 checksums. `--exclude-strategy` and
+  `--library-strategy` select runs as for ENA. Read mates are told apart by
+  GSA's names (`CRR…_f1.fq.gz`, `CRR…_r2.fq.gz`). Runs with only BAM, SRA or
+  archive files are skipped with a warning. The download host refuses or resets
+  a share of connections, which are retried.
 - For all providers, every gzip stream and every FASTQ record is read and
   checked. Paired SRA outputs must contain the same number of records.
 

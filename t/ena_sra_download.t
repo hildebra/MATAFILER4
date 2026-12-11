@@ -59,14 +59,31 @@ use warnings;
 use File::Basename qw(basename);
 use File::Copy qw(copy);
 exit 73 if $ENV{FAKE_WGET_FAIL};
-my ($output, $url);
+my ($output, $url, $post, $agent);
 for (my $i = 0; $i < @ARGV; $i++) {
 	$output = $ARGV[++$i] if $ARGV[$i] eq '--output-document';
+	$post = $ARGV[++$i] if $ARGV[$i] eq '--post-data';
+	$agent = $ARGV[++$i] if $ARGV[$i] eq '--user-agent';
 }
 $url = $ARGV[-1];
 my $source;
 if ($url =~ /ena\/portal\/api\/filereport/) {
 	$source = $ENV{FAKE_ENA_REPORT};
+} elsif ($url =~ m{^https://ngdc\.cncb\.ac\.cn/gsa/(.+)$}) {
+	#GSA's metadata host refuses wget's own user agent (HTTP 445)
+	my $what = $1;
+	exit 8 unless defined($agent) && $agent !~ /wget/i;
+	my $name;
+	if ($what eq 'search/getRunInfoByCra' && ($post // '') =~ /^searchTerm=(\w+)&/) {
+		$name = "byCra_$1.csv";
+	} elsif ($what eq 'search/getRunInfo' && ($post // '') =~ /^searchTerm=%26quot%3B(\w+)%26quot%3B&/) {
+		$name = "runinfo_$1.csv";
+	} elsif ($what =~ /^search\?searchTerm=(\w+)$/) {
+		$name = "search_$1.html";
+	}
+	exit 8 unless defined($name) && defined($ENV{FAKE_GSA_META});
+	$source = "$ENV{FAKE_GSA_META}/$name";
+	exit 8 unless -f $source;
 } elsif ($url =~ m{^https://download\.cncb\.ac\.cn/(.+)$}) {
 	#mirrors the GSA download host; a missing file is a 404 (wget exit 8)
 	$source = "$ENV{FAKE_GSA_DIR}/$1";
@@ -148,10 +165,14 @@ write_file($corrupt, "corrupt\n");
 is(md5_file($corrupt), md5_file(File::Spec->catfile($fixtures, $ena_names[0])),
 	'recovered ENA file matches the archive checksum');
 
-# GSA: the project sits in the second storage area (gsa2), so the first
-# md5sum.txt probe gets a 404. CRR900001 is paired (plus an .sra object that
-# is not downloaded), CRR900002 has only a BAM, CRR900003 is single-end.
+# GSA without its run table (CRA900001 has none on the fake metadata host):
+# the project is downloaded from its md5sum.txt alone. It sits in the second
+# storage area (gsa2), so the first md5sum.txt probe gets a 404. CRR900001 is
+# paired (plus an .sra object that is not downloaded), CRR900002 has only a
+# BAM, CRR900003 is single-end.
 my $gsa_root = File::Spec->catdir($fixtures, 'gsa-host');
+my $gsa_meta = File::Spec->catdir($fixtures, 'gsa-meta');
+make_path($gsa_meta);
 my %gsa_fastq = (
 	'CRR900001/CRR900001_f1.fq.gz' => "\@g1/1\nACGTAC\n+\nIIIIII\n",
 	'CRR900001/CRR900001_r2.fq.gz' => "\@g1/2\nGTACGT\n+\nIIIIII\n",
@@ -170,11 +191,12 @@ write_file(File::Spec->catfile($gsa_root, 'gsa2', 'CRA900001', 'md5sum.txt'),
 	join("\n", @gsa_listing)."\n");
 
 sub run_gsa {
-	my ($accession, $output, $metadata) = @_;
+	my ($accession, $output, $metadata, @extra) = @_;
 	local $ENV{FAKE_GSA_DIR} = $gsa_root;
+	local $ENV{FAKE_GSA_META} = $gsa_meta;
 	return system($^X, $downloader, '--provider', 'gsa', '--accession', $accession,
 		'--output-dir', $output, '--metadata-out', $metadata,
-		'--wget', $fake_wget, '--retries', 1);
+		'--wget', $fake_wget, '--retries', 1, @extra);
 }
 
 my $gsa_output = File::Spec->catdir($root, 'gsa-download');
@@ -211,10 +233,11 @@ is_deeply([map { $_->{filename} } @{read_json($gsa_run_metadata)->{files}}],
 isnt(run_gsa('CRA900001/CRR900009', File::Spec->catdir($root, 'gsa-missing'),
 	File::Spec->catfile($root, 'gsa-missing.json')), 0,
 	'a run that is not in the GSA project is refused');
-for my $refused (qw(CRR900003 HRA000001)) {
-	isnt(run_gsa($refused, File::Spec->catdir($root, "gsa-$refused"),
-		File::Spec->catfile($root, "gsa-$refused.json")), 0,
-		"GSA accession $refused without a CRA project is refused");
+for my $refused (['CRR900003', 'a bare run whose project GSA does not give'],
+		['HRA000001', 'controlled-access GSA-Human data'], ['CRX900003', 'an experiment without a run table']) {
+	isnt(run_gsa($refused->[0], File::Spec->catdir($root, "gsa-$refused->[0]"),
+		File::Spec->catfile($root, "gsa-$refused->[0].json")), 0,
+		"GSA refuses $refused->[1] ($refused->[0])");
 }
 
 # A file that does not match GSA's MD5 is not published
@@ -230,6 +253,113 @@ my $bad_root = File::Spec->catdir($root, 'gsa-bad-download');
 	ok(!-e File::Spec->catfile($bad_root, 'CRR900003.fastq.gz'),
 		'the mismatching GSA file is removed');
 	write_file($listing, $original);
+}
+
+# GSA with its run table. CRA900010 (storage area gsa): CRR900011 paired WGS,
+# CRR900012 single-end AMPLICON, CRR900013 a BAM. CRA900020 (area gsa3):
+# CRR900021 single-end nanopore, also reachable as sample SAMC900021 and as a
+# bare run through the search page. Quoted fields with commas and quotes
+# check the CSV parsing.
+my @gsa_header = qw(Run Center ReleaseDate FileType FileName FileSize Download_path
+	Experiment Title LibraryName LibraryStrategy LibrarySelection LibrarySource
+	LibraryLayout InsertSize InsertDev Platform BioProject BioSample SampleType TaxID
+	ScientificName SampleName Submission Organization);
+my %gsa_size;
+sub gsa_host_file {
+	my ($area, $project, $run, $name, $content) = @_;
+	my $dir = File::Spec->catdir($gsa_root, $area, $project, $run);
+	make_path($dir);
+	my $path = File::Spec->catfile($dir, $name);
+	if ($name =~ /\.gz$/) {
+		gzip \$content => $path or die "Cannot gzip fixture: $GzipError";
+	} else {
+		write_file($path, $content);
+	}
+	$gsa_size{$name} = -s $path;
+	return md5_file($path)."\t/$project/$run/$name";
+}
+sub gsa_row {
+	my (%row) = @_;
+	my @names = @{$row{files}};
+	my %value = (
+		Run => $row{run}, Center => 'NGDC', ReleaseDate => '2026-01-01',
+		FileType => ($names[0] =~ /\.bam$/ ? 'bam' : 'fastq'),
+		FileName => join('|', @names), FileSize => join('|', map { $gsa_size{$_} } @names),
+		Download_path => join('|', map { "ftp://download.big.ac.cn/$row{area}/$row{project}/$row{run}/$_" } @names),
+		Title => '"gut, ""fresh"" sample"', LibraryStrategy => $row{strategy},
+		LibraryLayout => $row{layout}, Platform => $row{platform},
+		Submission => $row{project}, Organization => '"Institute, City"',
+	);
+	return join(',', map { $value{$_} // '' } @gsa_header);
+}
+my @listing10 = (
+	gsa_host_file('gsa', 'CRA900010', 'CRR900011', 'CRR900011_f1.fq.gz', "\@a/1\nACGT\n+\nIIII\n"),
+	gsa_host_file('gsa', 'CRA900010', 'CRR900011', 'CRR900011_r2.fq.gz', "\@a/2\nTGCA\n+\nIIII\n"),
+	gsa_host_file('gsa', 'CRA900010', 'CRR900012', 'CRR900012.fastq.gz', "\@b\nAAAA\n+\nIIII\n"),
+	gsa_host_file('gsa', 'CRA900010', 'CRR900013', 'CRR900013.bam', "not a fastq\n"),
+);
+write_file(File::Spec->catfile($gsa_root, 'gsa', 'CRA900010', 'md5sum.txt'), join("\n", @listing10)."\n");
+my $table10 = join("\n", join(',', @gsa_header),
+	gsa_row(run => 'CRR900011', area => 'gsa', project => 'CRA900010', strategy => 'WGS',
+		layout => 'Paired', platform => 'ILLUMINA', files => [qw(CRR900011_f1.fq.gz CRR900011_r2.fq.gz)]),
+	gsa_row(run => 'CRR900012', area => 'gsa', project => 'CRA900010', strategy => 'AMPLICON',
+		layout => 'Single', platform => 'ILLUMINA', files => ['CRR900012.fastq.gz']),
+	gsa_row(run => 'CRR900013', area => 'gsa', project => 'CRA900010', strategy => 'WGS',
+		layout => 'Single', platform => 'ILLUMINA', files => ['CRR900013.bam']),
+)."\n";
+write_file(File::Spec->catfile($gsa_meta, 'byCra_CRA900010.csv'), $table10);
+my @listing20 = (
+	gsa_host_file('gsa3', 'CRA900020', 'CRR900021', 'CRR900021.fastq.gz', "\@ont\nACGTACGTAC\n+\nIIIIIIIIII\n"),
+);
+write_file(File::Spec->catfile($gsa_root, 'gsa3', 'CRA900020', 'md5sum.txt'), join("\n", @listing20)."\n");
+my $row21 = gsa_row(run => 'CRR900021', area => 'gsa3', project => 'CRA900020', strategy => 'WGS',
+	layout => 'Single', platform => 'OXFORD_NANOPORE', files => ['CRR900021.fastq.gz']);
+write_file(File::Spec->catfile($gsa_meta, $_), join(',', @gsa_header)."\n$row21\n")
+	for qw(byCra_CRA900020.csv runinfo_SAMC900021.csv);
+write_file(File::Spec->catfile($gsa_meta, 'search_CRR900021.html'),
+	qq{<td><a href="browse/CRA900020/CRR900021">CRR900021</a></td>\n});
+
+my $table_json = File::Spec->catfile($root, 'gsa-table.json');
+is(run_gsa('CRA900010', File::Spec->catdir($root, 'gsa-table'), $table_json,
+	'--exclude-strategy', 'AMPLICON'), 0,
+	'GSA project download through the run table succeeds (sent with a non-wget user agent)');
+my $table_meta = read_json($table_json);
+is_deeply([map { "$_->{run}:$_->{filename}:$_->{role}" } @{$table_meta->{files}}],
+	['CRR900011:CRR900011_f1.fq.gz:r1', 'CRR900011:CRR900011_r2.fq.gz:r2'],
+	'the run table drops the AMPLICON run on request and leaves the BAM-only run out');
+is_deeply([map { $_->{bytes} } @{$table_meta->{files}}],
+	[@gsa_size{qw(CRR900011_f1.fq.gz CRR900011_r2.fq.gz)}],
+	'GSA file sizes come from the run table');
+is_deeply($table_meta->{platforms}, ['ILLUMINA'], 'the platform comes from the run table');
+
+my $one_json = File::Spec->catfile($root, 'gsa-one.json');
+is(run_gsa('CRA900010/CRR900012', File::Spec->catdir($root, 'gsa-one'), $one_json), 0,
+	'a single run is taken from its project\'s run table');
+is_deeply([map { "$_->{filename}:$_->{role}" } @{read_json($one_json)->{files}}],
+	['CRR900012.fastq.gz:single'], 'only the named run, single-end as the table says');
+
+for my $case (['CRR900021', 'a bare run, its project found through the search page'],
+		['SAMC900021', 'a sample, through getRunInfo']) {
+	my $json = File::Spec->catfile($root, "gsa-$case->[0].json");
+	is(run_gsa($case->[0], File::Spec->catdir($root, "gsa-$case->[0]"), $json), 0,
+		"GSA downloads $case->[1]");
+	my $meta = read_json($json);
+	is($meta->{seqtech}, 'ONT', "$case->[0]: OXFORD_NANOPORE in the run table maps to ONT");
+	like($meta->{files}[0]{url}, qr{/gsa3/CRA900020/CRR900021/CRR900021\.fastq\.gz$},
+		"$case->[0]: fetched from the storage area the run table names");
+}
+
+isnt(run_gsa('CRA900010/CRR900011,CRR900021', File::Spec->catdir($root, 'gsa-mixed'),
+	File::Spec->catfile($root, 'gsa-mixed.json')), 0,
+	'Illumina and nanopore runs in one sample are refused');
+
+{
+	(my $wrong_size = $table10) =~ s/(CRR900012\.fastq\.gz,)(\d+)/$1.($2 + 1)/e;
+	write_file(File::Spec->catfile($gsa_meta, 'byCra_CRA900010.csv'), $wrong_size);
+	isnt(run_gsa('CRA900010/CRR900012', File::Spec->catdir($root, 'gsa-size'),
+		File::Spec->catfile($root, 'gsa-size.json')), 0,
+		'a GSA file whose size differs from the run table is refused');
+	write_file(File::Spec->catfile($gsa_meta, 'byCra_CRA900010.csv'), $table10);
 }
 
 my $sra_runinfo = File::Spec->catfile($fixtures, 'sra.csv');
