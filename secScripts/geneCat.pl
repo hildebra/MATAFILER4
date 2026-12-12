@@ -65,7 +65,8 @@ sub clusterSingleStep;
 
 #declared here (not next to the changelog) so -help can report it without
 #running the main body; the changelog entry for it is further down this file
-our $version = 0.74; #0.74: -mode KOfam (alias FOAM) and -mode AMRFinder (alias ABR) replace FOAM and Resfams; ACL is mobileOG-db, CZy dbCAN's CAZyDB
+our $version = 0.75; #0.75: marker-gene taxonomy (MG_LCA.pl 0.12) searches with vsearch, per-marker LCA cutoffs of the GTDB markers (data/GTDB_LCAcutoffs.txt)
+#0.74: -mode KOfam (alias FOAM) and -mode AMRFinder (alias ABR) replace FOAM and Resfams; ACL is mobileOG-db, CZy dbCAN's CAZyDB
 #0.73: -SNPcaller CL3 (Clair3) is accepted; Kraken 1 leftovers removed from krakenTax
 #0.72: compressed outputs are BGZF (bgzip)
 #0.71: forwards -funcTables/-funcTablesModules and the FuncAssign checkpoint to MGS.pl for per-MAG function tables (yoke)

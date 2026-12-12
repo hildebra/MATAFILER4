@@ -16,6 +16,7 @@ use Mods::MarkerGenes qw(
 	gtdb_marker_sets gtdb_marker_id resolve_gtdb_marker_hmms
 	read_marker_stone write_marker_stone gtdb_markers_status gtdb_markers_complete
 	fmg_markers_complete fmg_write_stone $GTDB_MARKER_EXTRACTOR_VERSION
+	read_marker_lca_cutoffs marker_lca_id $MARKER_LCA_FLAGS marker_lca_search_cmd
 );
 
 my $root = "$Bin/..";
@@ -120,6 +121,118 @@ subtest 'the marker sets are GTDB-Tk bac120 and ar53' => sub {
 	is(gtdb_marker_id('PF00380.21'), 'PF00380.20', 'another Pfam version maps to the listed marker');
 	is(gtdb_marker_id('TIGR00006.HMM'), 'TIGR00006', 'a TIGRFAM marker file name');
 	is(gtdb_marker_id('PF99999.1'), undef, 'a family outside the marker sets');
+};
+
+subtest 'marker-gene LCA cutoffs (MG_LCA.pl)' => sub {
+	my $table = read_marker_lca_cutoffs("$root/data/GTDB_LCAcutoffs.txt");
+	is_deeply([sort keys %{$table}], [sort keys %{$markers}], 'a row for each of the 168 GTDB markers');
+	my @off = grep { my $s = $table->{$_}[0]; $s < 95 || $s > 99.9 } sort keys %{$table};
+	is_deeply(\@off, [], 'species cutoffs between 95 and 99.9');
+	# per-marker cutoffs species to order (order at least 60), class 50, phylum 30, domain 0
+	my @rowOff = grep { my ($s, $g, $f, $o, @hi) = @{$table->{$_}};
+		$g < 70 || $g >= $s || $f < 60 || $o < 60 || $o > $f || "@hi" ne '50 30 0' } sort keys %{$table};
+	is_deeply(\@rowOff, [], 'genus 70 or more, family and order 60 or more, class 50, phylum 30, domain 0');
+	like(marker_lca_id('TIGR00006', 96, $table), qr/^[\d.]+(,[\d.]+){6}$/, 'a GTDB marker: its row, seven cutoffs');
+	isnt((split /,/, marker_lca_id('TIGR00006', 1, $table))[0], 1, 'the row wins over the clustering cutoff');
+	is(marker_lca_id('COG0012', 97.5, undef), '97.5,88,78,60,50,30,0', 'an FMG marker: species cutoff, default higher ranks');
+	ok(!eval { marker_lca_id('COG0012', undef, undef); 1 }, 'no cutoff at all is an error');
+	like($MARKER_LCA_FLAGS, qr/-LCAfrac 0\.9 -cover 0\.8 -minAlignLen 70/, 'LCA flags');
+
+	my $head = join("\t", qw(marker species genus family order class phylum domain n)) . "\n";
+	write_file("$tmp/lca_ok.tsv", $head . "M1\t97.5\t88\t78\t60\t50\t30\t0\t120\n");
+	is_deeply(read_marker_lca_cutoffs("$tmp/lca_ok.tsv"), {M1 => [97.5, 88, 78, 60, 50, 30, 0]}, 'notes column ignored');
+	my %bad = (
+		header => "marker\tspecies\n" . "M1\t97\t88\t78\t60\t50\t30\t0\n",
+		rising => $head . "M1\t87\t88\t78\t60\t50\t30\t0\n",
+		short => $head . "M1\t97\t88\t78\n",
+		twice => $head . "M1\t97\t88\t78\t60\t50\t30\t0\nM1\t97\t88\t78\t60\t50\t30\t0\n",
+	);
+	for my $k (sort keys %bad) {
+		write_file("$tmp/lca_$k.tsv", $bad{$k});
+		ok(!eval { read_marker_lca_cutoffs("$tmp/lca_$k.tsv"); 1 }, "refused: $k");
+	}
+};
+
+# Stand-in vsearch: one hit per query to ref1; logs its arguments; FAKE_VSEARCH_FAIL makes it
+# fail after writing its output.
+subtest 'marker-gene LCA search: vsearch, hit table only on success (MG_LCA.pl)' => sub {
+	my $bin = "$tmp/vsbin";
+	make_path($bin);
+	write_file("$bin/vsearch", <<'STANDIN');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+my %o;
+my @a = @ARGV;
+while (@a) { my $k = shift @a; $k =~ s/^--//; $o{$k} = $k eq 'no_progress' ? 1 : shift @a; }
+if (defined $ENV{FAKE_VSEARCH_LOG}) { open my $l, '>>', $ENV{FAKE_VSEARCH_LOG} or die; print {$l} "@ARGV\n"; close $l; }
+open my $out, '>', $o{userout} or die "no userout\n";
+open my $q, '<', $o{usearch_global} or die "no query\n";
+while (<$q>) { print {$out} join("\t", $1, 'ref1', '99.0', 100, 1, 0, 1, 100, 1, 100, 100), "\n" if /^>(\S+)/; }
+close $out;
+exit(($ENV{FAKE_VSEARCH_FAIL} // 0) ? 3 : 0);
+STANDIN
+	chmod 0755, "$bin/vsearch";
+	local $ENV{PATH} = "$bin:$ENV{PATH}";
+	local $ENV{FAKE_VSEARCH_LOG} = "$tmp/vsearch.log";
+	write_file("$tmp/mg.fna", ">g1\nACGT\n>g2\nACGT\n");
+	my $cmd = marker_lca_search_cmd("$tmp/mg.fna", "$tmp/ref.fna", "$tmp/mg.m8", 4);
+	is(system('bash', '-c', $cmd), 0, 'the search runs');
+	is(scalar(grep { /\S/ } split /\n/, read_file("$tmp/mg.m8")), 2, 'one line per hit');
+	ok(!-e "$tmp/mg.m8.tmp", 'no temporary file left');
+	my $args = read_file("$tmp/vsearch.log");
+	like($args, qr/--usearch_global \Q$tmp\E\/mg\.fna --db \Q$tmp\E\/ref\.fna /, 'global alignments against the reference FASTA');
+	like($args, qr/--id 0\.6 --query_cov 0\.8 /, 'hits of 60% identity over 80% of the gene, as in the calibration');
+	like($args, qr/--maxaccepts 300 --maxrejects 300 --maxhits 30 /, '300 accepted references, the 30 most identical kept');
+	like($args, qr/--threads 4 /, 'threads');
+	unlink "$tmp/mg.m8";
+	local $ENV{FAKE_VSEARCH_FAIL} = 1;
+	isnt(system('bash', '-c', $cmd), 0, 'a failing search fails the command');
+	ok(!-e "$tmp/mg.m8", 'and leaves no hit table');
+};
+
+# The real vsearch and bin/LCA: catalogue genes against a small reference of four genomes.
+subtest 'marker-gene LCA search: vsearch hits give bin/LCA its calls (real tools)' => sub {
+	my $vs = $ENV{MF4_VSEARCH} // `command -v vsearch 2>/dev/null`;
+	chomp $vs;
+	plan skip_all => 'vsearch is not installed (set MF4_VSEARCH)' unless $vs && -x $vs;
+	plan skip_all => 'bin/LCA runs on Linux only' unless $^O eq 'linux' && -x "$root/bin/LCA";
+	local $ENV{PATH} = ($vs =~ m{^(.*)/[^/]+$} ? $1 : '.') . ":$ENV{PATH}";
+	srand(7);
+	my $x = join('', map { (qw(A C G T))[int rand 4] } 1 .. 600);
+	# $n substitutions, evenly spaced from $off on
+	my $mut = sub {
+		my ($s, $n, $off) = @_;
+		for my $k (0 .. $n - 1) {
+			my $p = (int(($k + 0.5) * 600 / $n) + $off) % 600;
+			my $b = substr($s, $p, 1);
+			substr($s, $p, 1) = $b eq 'A' ? 'C' : $b eq 'C' ? 'G' : $b eq 'G' ? 'T' : 'A';
+		}
+		return $s;
+	};
+	my $f1 = 'd__Bacteria;p__P1;c__C1;o__O1;f__F1';
+	my @ref = (['R1', $x, "$f1;g__G1;s__G1 alpha"], ['R2', $mut->($x, 3, 1), "$f1;g__G1;s__G1 alpha"],
+		['R3', $mut->($x, 30, 2), "$f1;g__G1;s__G1 beta"],
+		['R4', $mut->($x, 150, 3), 'd__Bacteria;p__P1;c__C1;o__O1;f__F2;g__G2;s__G2 gamma']);
+	write_file("$tmp/lcaref.fna", join('', map { ">$_->[0]\n$_->[1]\n" } @ref));
+	write_file("$tmp/lcaref.tax", join('', map { "$_->[0]\t$_->[2]\n" } @ref));
+	write_file("$tmp/lcaq.fna", ">close\n" . $mut->($x, 2, 4) . "\n>genus\n" . $mut->($x, 54, 5) . "\n");
+	my $cmd = '(' . marker_lca_search_cmd("$tmp/lcaq.fna", "$tmp/lcaref.fna", "$tmp/lcaq.m8", 2)
+		. ") > $tmp/lcaq.log 2>&1 && $root/bin/LCA -i $tmp/lcaq.m8 -r $tmp/lcaref.tax -o $tmp/lcaq.LCA -t 1 "
+		. "$MARKER_LCA_FLAGS -id " . marker_lca_id('M1', 97, undef) . " >> $tmp/lcaq.log 2>&1";
+	is(system('bash', '-c', $cmd), 0, 'vsearch and LCA run') or diag(read_file("$tmp/lcaq.log"));
+	my %call = map { my ($q, @r) = split /\t/; ($q => join(';', @r)) } split /\n/, read_file("$tmp/lcaq.LCA");
+	is($call{close}, 'Bacteria;P1;C1;O1;F1;G1;G1 alpha', 'a gene 99.7% identical to a species: that species');
+	is($call{genus}, 'Bacteria;P1;C1;O1;F1;G1;?', 'a gene 91% identical: its genus, no species');
+
+	# reference fragments: bin/LCA's -cover reads the aligned stretch of the gene from columns 7
+	# and 8; hits covering less than 80% of the gene are not kept
+	write_file("$tmp/frag.fna", ">F1\n" . substr($x, 200, 100) . "\n>F2\n" . substr($x, 30, 540) . "\n");
+	is(system('bash', '-c', '(' . marker_lca_search_cmd("$tmp/lcaq.fna", "$tmp/frag.fna", "$tmp/frag.m8", 1)
+		. ") > $tmp/frag.log 2>&1"), 0, 'search against gene fragments');
+	my @close = map { [split /\t/] } grep { /^close\t/ } split /\n/, read_file("$tmp/frag.m8");
+	is_deeply([map { join(' ', @{$_}[1, 3, 6, 7, 10]) } @close], ['F2 540 31 570 600'],
+		'a fragment of 90% of the gene: 540 columns, gene bases 31-570 of 600; one of 17% is not kept');
 };
 
 my %dirs = (tk => "$tmp/gtdbtk/r226", own => "$tmp/GTDBmarkerHMMs");

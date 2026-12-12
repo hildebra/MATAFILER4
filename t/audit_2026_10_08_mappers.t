@@ -180,8 +180,8 @@ subtest 'gene catalogue, LAMBDA, ABR' => sub {
 	like($gc, qr/clusterFNA\(\$FMGfileList\{\$cog\},[^\n]*,\$cogThreads,1,[^\n]*,\$cogMem\)/,
 		'marker-gene mmseqs clustering gets the threads and memory of its own job');
 	like($gc, qr/\(\$cogThreads, \$cogMem\) = \$submitLocal \? \(\$cogCores, \$memCOG\/2\)/, '... the cogCluster.sh request');
-	like(read_file("$root/Mods/FuncTools.pm"), qr/\$idxThreads = \$BlastCores < 2 \? 2 : \$BlastCores;\s*\n\s*\$cmdIdx \.=\s*"\$lambdaBin mkindexn -t \$idxThreads/,
-		'lambda3 mkindexn gets at least 2 threads (3.1 rejects -t 1)');
+	# FuncTools::lambdaBl (lambda3 mkindexn with at least 2 threads) is gone since geneCat 0.75:
+	# MG_LCA.pl searches with vsearch, which needs no index (t/gtdb_markers.t)
 	like(read_file("$root/secScripts/functions/ABRblastFilter2.pl"), qr/\$words\[0\] =~ m\/\\\/2\$\//,
 		'ABR: only IDs ending in /2 are mate 2');
 };

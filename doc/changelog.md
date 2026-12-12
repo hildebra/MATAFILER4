@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-12 — geneCat 0.75, MG_LCA 0.12: marker-gene taxonomy with vsearch and per-marker LCA cutoffs
+
+- **Problem:** a hold-out benchmark of `MG_LCA.pl` on GTDB r226 (300 bacterial and 200 archaeal genomes, all 168 GTDB markers; [report](../docs/audits/2026-12-12/marker_lca_holdout.md)) found:
+  - genes of a species missing from GTDB got a wrong species in 9.3% (Bacteria) and 9.4% (Archaea) of cases, because one species cutoff (96 for most markers) does not fit markers that evolve at different rates;
+  - lambda3's local hits often covered too little of a gene for `-cover`, and it missed the closest references of genes from a new genus or family: on the 56 markers searched both ways, 31% of the genes of a genus missing from GTDB got no call (8% with vsearch);
+  - genes of a family missing from GTDB got a wrong order in 17% of cases: at 60 the order cutoff passed hits from other orders, which are often as close (71 to 76%) as hits from the gene's own order.
+- **Fix:**
+  - `Mods/MarkerGenes.pm` (`marker_lca_search_cmd`): vsearch global alignments (`--usearch_global --id 0.6 --query_cov 0.8 --strand plus --maxaccepts 300 --maxrejects 300 --maxhits 30`) to the marker's genes of every GTDB genome replace lambda3 (`--num-matches 30`). The hit table is written only when vsearch succeeds. The benchmark took the 30 most identical of all hits of at least 60%; this search, run on 3 markers, gave the same calls for 99.6 to 99.8% of the genes of a known genome, 97 to 99.8% of those of a missing species and 87 to 99% of those of a missing genus (mostly a rank shallower), and scored within about a point of the benchmark per rank. A floor of 50% doubled the wrong phylum calls for genes of a missing genus on TIGR00064 (2.4 against 1.2%; benchmark 0.5%); `--maxaccepts 1000 --maxrejects 1000` brings them to 0.5% at 2.3 times the search time. vsearch reads the FASTA directly: no index is built (lambda3 built one per marker the first time). `Mods/FuncTools.pm`: `lambdaBl`, used only by `MG_LCA.pl`, is removed; lambda3 stays for the rRNA profile.
+  - `bin/LCA` flags `-LCAfrac 0.9 -cover 0.8 -minAlignLen 70` (were `-LCAfrac 0.8 -cover 0.9`).
+  - New `data/GTDB_LCAcutoffs.txt` (config key `GTDB_LCAcutoff`, `read_marker_lca_cutoffs`, `marker_lca_id`): per-marker species, genus, family and order cutoffs for the 168 GTDB markers, each 0.01 above the 95th percentile of the identity of a gene's best hit outside its taxon at that rank with the taxon held out (order at least 60); class 50, phylum 30. Species 95.8 to 99.8 (median 97.7), genus 71 to 94, family 65 to 90, order 60 to 88. A malformed table (wrong header, missing or non-numeric cutoffs, a cutoff above that of the rank below it, a marker twice) stops `MG_LCA.pl` at start. FMG markers keep their species cutoff, then genus 88, family 78 (were 90, 80), order 60, class 50, phylum 30.
+  - `MG_LCA.pl` jobs ask for 10 GB (were 50; vsearch needs about 1.5 GB for a marker of 670,000 reference genes).
+- **Results** (Bacteria | Archaea, % of genes; the taxon below the rank held out; 0.74 → 0.75 flags and cutoffs, both on the benchmark's vsearch hits):
+  - species right (genome held out) 92.4 | 95.5 → 89.3 | 93.1; wrong (species held out) 9.3 | 9.4 → 4.0 | 3.5
+  - genus right 38.8 | 38.6 → 51.7 | 51.4; wrong 1.5 | 0.9 → 2.5 | 1.5
+  - family right 20.3 | 17.2 → 22.1 | 13.5; wrong 4.7 | 2.3 → 3.2 | 1.4
+  - order right (family held out) 54.3 | 63.6 → 17.7 | 30.1; wrong 16.8 | 9.7 → 2.8 | 0.8
+  - class and phylum wrong 4.6 | 5.1 and 3.5 | 2.7 → 4.4 | 4.1 and 3.4 | 2.4
+  - MGS named to species by `markersPerMGS.pl`'s rule: known species 252 → 242 of 300 (Bacteria), 182 → 171 of 200 (Archaea); a species missing from GTDB named wrongly 1 → 1 of 300, 5 → 1 of 200.
+  - the cutoffs taken from half of the genomes score the other half within 0.6 points.
+- **Existing catalogues:** `MG_LCA.pl` keeps a marker's existing `.LCA` file; delete `GTDBmg/*.LCA` (or `FMG/*.LCA`) and rerun `geneCat.pl` to get the new calls. The lambda3 indexes (`*.lba.gz` beside the GTDB marker FASTAs) are no longer read and can be deleted. `bin/LCA` 0.37 writes `<taxonomy>.idx` beside `GTDBmg.tax` on first use (8 LCA runs started at once on a new taxonomy all succeeded with the same calls).
+- **Not benchmarked:** the FMG marker set.
+- Docs: `docs/outputs.md` (marker-gene taxonomy), `docs/audits/2026-12-12/marker_lca_holdout.md`, `docs/flag_reference.md` (version).
+- Tests: `t/gtdb_markers.t`: the shipped cutoff table (a row for each GTDB marker, species 95 to 99.9, order at least 60, class 50, phylum 30), malformed tables refused, `marker_lca_id` for GTDB and FMG markers; a stand-in vsearch (command line, no hit table when the search fails); the real vsearch and `bin/LCA` on a small reference (species and genus calls; a reference fragment covering 17% of a gene is not kept). The real-tool subtest skips itself without vsearch (set `MF4_VSEARCH`). `t/audit_2026_10_08_mappers.t` drops its check of `lambdaBl`'s index threads.
+
 ## 2026-12-11 — MATAF4 4.2.34, strain_within 1.73, vcf2fna 0.45: short-read consensus SNPs from bcftools' multi-allelic caller
 
 - **Problem:** short-read consensus SNPs (`-SNPcaller MPI`) were called with `bcftools call -c --variants-only`, which writes a record only where the reads' majority differs from the assembly. vcf2fna never saw a minor allele or a tie and wrote the assembly base there, also where most reads came from another strain.

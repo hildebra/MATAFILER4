@@ -14,7 +14,7 @@ use Mods::Subm qw(qsubSystem emptyQsubOpt );
 
 
 use Exporter qw(import);
-our @EXPORT_OK = qw(mergeBlastPair passBlast lambdaBl assignFuncPerGene calc_modules readGene2Func readGene2COG vfTabStale bigFuncDB);
+our @EXPORT_OK = qw(mergeBlastPair passBlast assignFuncPerGene calc_modules readGene2Func readGene2COG vfTabStale bigFuncDB);
 
 
 # Combine BLAST tabular statistics for two hits to the same subject. Subject
@@ -61,67 +61,6 @@ sub passBlast($ $ $){
 	if ($spl->[2] < ($reqID*0.985) || !$lengthGood)  {return 0;}
 	return 1;
 }
-sub lambdaBl{
-	my ($tar,$DB, $taxblastf,$BlastCores) = @_;
-	my $exec = 1;
-	$exec = $_[4] if (@_ > 4);
-
-	my $cmd="";
-	my $lambdaBin = getProgPaths("lambda");#"/g/bork3/home/hildebra/dev/lotus//bin//lambda/lambda";
-	#my $lambdaIdxBin = $lambdaBin."_indexer";#getProgPaths("");#"/g/bork3/home/hildebra/dev/lotus//bin//lambda/lambda_indexer";
-#	if ($BlastCores > 20){$BlastCores = 20;}
-
-	my $lamVer  = 0.4;
-	
-	my $lverTxt = `$lambdaBin --version`;
-	if ( $lverTxt =~ m/lambda\d? version:\s*(\d+(?:\.\d+)+)/i ) {$lamVer = $1;}
-	if ($lamVer < 3.0){die "Found Lambda v $lamVer at $lambdaBin\n no longer supports lambda below version 3.0\nPlease update\n";}
-	
-	
-	if (  !-f "$DB.lba" && !-f "$DB.lba.gz" ) {
-		print "\nBuilding LAMBDA index anew for $DB (this only happens the first time you use this ref DB, it may take several hours to build)..\n";
-		my $cmdIdx =""; my $postCmd = "";
-		my $DB1 = $DB; 
-		if ($DB !~ m/\.fa$/){
-			$DB =~ s/\.[^\.]+$/\.fa/;
-			#this complicated stuff has to be done since lambda 3.0 doesn't accept databases not ending in .fa
-			$cmdIdx .= "mv $DB1 $DB;\n";
-			$postCmd .= "mv $DB $DB1;mv $DB.lba.gz $DB1.lba.gz;\n";
-			#$postCmd .= "ln -s $DB1 $DB;mv $DB.lba.gz $DB1.lba.gz;\n";
-		}
-		#lambda 3.1 mkindexn accepts -t 2..1000 only
-		my $idxThreads = $BlastCores < 2 ? 2 : $BlastCores;
-		$cmdIdx .=  "$lambdaBin mkindexn -t $idxThreads -d $DB ;\n";
-		$cmdIdx .= bgzfCmd($BlastCores)." $DB.lba;\n";
-		$cmdIdx .= $postCmd;
-		$DB = $DB1;
-		#die $cmdIdx."\n";
-		if ($exec){
-			if ( system($cmdIdx) ) {die( "Lamdba3 ref DB build failed\n$cmdIdx\n" );}
-		} else {$cmd .= $cmdIdx ;}
-	}
-
-	#old lambda version.. no longer used..
-	#if ( !-d "$DB.lambda" ) {
-	#	print "Building LAMBDA index anew (may take up to an hour)..\n" if ($exec);
-	#	my $cmdIdx = "";#"$lambdaIdxBin -p blastn -t ".int($BlastCores)." -d $DB";
-		#$cmdIdx = "$lambdaIdxBin -p blastn -t $BlastCores -d $DB\n";
-	#	$cmd .= $cmdIdx ;
-		#if (system($cmdIdx)){die ("Lamdba ref DB build failed\n$cmdIdx\n");}
-	#}
-	
-	my $outcols = "'qseqid sseqid pident length mismatch gapopen qstart qend sstart send qlen'";
-	#$cmd .= "$lambdaBin -t $BlastCores -id 30 -nm 30 -p blastn -e 1e-12 -so 7 -sl 16 -sd 1 -b 5 -pd on -q $tar -i $DB.lambda -o $taxblastf -oc $outcols;\n"; 
-	$cmd .= "$lambdaBin searchn -t $BlastCores --percent-identity 30 --num-matches 30 --e-value 1e-12 -q $tar -i $DB.lba.gz -o $taxblastf --output-columns $outcols;";
-
-
-	#die $cmd."\n";
-	#$cmd .= "$lambdaBin -t $BlastCores -id 93  -nm 100 -p blastn -e 1e-40 -q $tar -oc \"std qlen slen\" -i $DB.lambda -o $taxblastf\n";
-	#die $cmd."\n";
-	systemW $cmd if (!-e $taxblastf && $exec);
-	return $cmd;
-}
-
 
 
 sub readGene2Func{

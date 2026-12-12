@@ -429,6 +429,21 @@ Common taxonomic outputs include:
 | `specI*` | specI-style marker-gene taxonomic summaries, historically used in MATAFILER. |
 | `MGS.matL*.txt` | MGS-based abundance matrices by taxonomic level, in current MGS workflows. |
 
+### Marker-gene taxonomy (`GTDBmg/`, `FMG/`)
+
+`geneCat.pl` names the catalogue genes of the marker set chosen with `-MGset` (`secScripts/GC/MG_LCA.pl`); `MGS.pl` uses these calls to name MGS to species (`markersPerMGS.pl`).
+
+| File | Meaning |
+|---|---|
+| `<gene_catalog>/GTDBmg/<marker>.LCA` (`FMG/` with `-MGset FMG`) | One line per gene with a usable hit: the gene, then its domain to species; `?` where the call stops. A gene without a hit of at least 60% identity over 80% of its length has no line. |
+| `<gene_catalog>/GTDBmg/GTDBmg.freqs.txt` | How many genes got each lineage. |
+
+Each marker's genes are aligned with vsearch (global alignments; of the first 300 reference genes with at least 60% identity over 80% of the gene, the 30 most identical are kept) to that marker's genes in every GTDB genome. `bin/LCA` then takes the lineage that 90% of the hits share (`-LCAfrac 0.9`, hits covering at least 80% of the gene) down to the deepest rank whose identity cutoff the hits reach. The GTDB markers have their own species, genus, family and order cutoffs (`data/GTDB_LCAcutoffs.txt`, config key `GTDB_LCAcutoff`; species 95.8 to 99.8, genus 71 to 94, family 65 to 90, order 60 to 88), then class 50 and phylum 30. FMG markers take their species cutoff, then genus 88, family 78, order 60, class 50, phylum 30.
+
+In a hold-out of GTDB r226 (500 genomes, 168 markers; [report](audits/2026-12-12/marker_lca_holdout.md)), Bacteria | Archaea: a gene of a known genome is named to species in 89 | 93% of cases. A gene of a species missing from GTDB gets a wrong species in 4.0 | 3.5% and the right genus in 52 | 51%. A gene of a genus missing from GTDB gets the right family in 22 | 14%; one of a missing family gets the right order in 18 | 30% and a wrong one in 2.8 | 0.8%.
+
+`MG_LCA.pl` keeps a marker's existing `.LCA` file. To get the calls of a newer geneCat (0.75 changed the search and the cutoffs), delete `GTDBmg/*.LCA` and rerun `geneCat.pl`. The lambda3 indexes of geneCat 0.74 and older (`*.lba.gz` beside the GTDB marker FASTAs) are no longer read.
+
 For current MGS-based taxonomic abundance, prefer the matrices generated from the MGS workflow, commonly under:
 
 ```text

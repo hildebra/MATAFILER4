@@ -9,7 +9,7 @@ use Mods::GenoMetaAss qw( readClstrRev systemW median readFasta);
 use Mods::Subm qw(qsubSystem emptyQsubOpt qsubSystemJobAlive);
 use Mods::geneCat qw(calculate_spearman_correlation read_matrix correlation);
 use Mods::TamocFunc qw( readTabbed3);
-use Mods::FuncTools qw(passBlast lambdaBl);
+use Mods::MarkerGenes qw(read_marker_lca_cutoffs marker_lca_id $MARKER_LCA_FLAGS marker_lca_search_cmd);
 
 
 use Mods::IO_Tamoc_progs qw(getProgPaths);
@@ -23,14 +23,17 @@ my $LCAbin = getProgPaths("LCA");
 
 #0.1: 7.12.23: added lambda3 support
 #0.11: 13.2.26: version switching betweeen GTDB
-my $version = 0.11;
+#0.12: 12.12.26: vsearch global alignments instead of lambda3 (Mods::MarkerGenes marker_lca_search_cmd);
+#      LCA -LCAfrac 0.9 -cover 0.8; GTDB markers take per-marker species to order cutoffs from
+#      data/GTDB_LCAcutoffs.txt, FMG markers genus 88, family 78 (hold-out of GTDB r226; Mods::MarkerGenes)
+my $version = 0.12;
 
 my $GCd ="";#$ARGV[0]."/";
 my $cores = 1;#$ARGV[1];
 my $useGTDBmg = "FMG"; #GTDB or FMG
 my $tmpD = "";
 my $qsubDir = "";
-my $totMem = "50"; #30G should be enough..
+my $totMem = "10"; #vsearch needs about 1.5G for a marker of 670k reference genes
 
 #options to pipeline..
 GetOptions(
@@ -69,6 +72,8 @@ my $inSImap = getProgPaths($speciesLink);
 my $GTDBspecI = getProgPaths($speciesGTDB);
 my $SpecID=getProgPaths($speciesDir);#directoy with all 40 SpecI marker genes
 my %FMGcutoffs = %{readTabbed3(getProgPaths($speciesCutoff,0),1)};
+#GTDB markers: per-marker LCA cutoffs, species to domain
+my $LCAcutoffs = $useGTDBmg eq "GTDB" ? read_marker_lca_cutoffs(getProgPaths("GTDB_LCAcutoff")) : undef;
 
 my $taxPerGene = "$SpecID/$MGtag.tax";
 reformatGTDBtax($taxPerGene, $inSImap,$GTDBspecI);
@@ -79,8 +84,7 @@ system "mkdir -p $tmpD";# or die "MG_LCA.pl:: can't create tmpdir $tmpD\n";
 
 
 my $MGdir = "$GCd/$MGtag/";
-my $redo = 0; my $subm=1;
-#	lambdaBl($tar,$DB,$taxblastf);
+my $redo = 0;
 my $blPerJob = 40;my $xtrLab = "";
 
 my $jobrounds=0;
@@ -126,20 +130,17 @@ sub submitJobs{
 	foreach my $COG (keys %FMGkeys){#(@catsPre){
 		my $ifna = "$MGdir/$COG.fna";
 		die "Could not find input fna: $ifna\n" unless (-e $ifna);
-		system ("ln -s $MGdir/$COG.fna $MGdir/$COG.fa") unless (-e "$MGdir/$COG.fa");
-		$ifna = "$MGdir/$COG.fa";
-		#die $ifna." $SpecID/$COG${xtrLab}.fna $tmpD/$COG${xtrLab}.tmp.m8\n";
 		my $m8file = "$tmpD/$COG${xtrLab}.tmp.m8";
-		my $CogTaxF = $ifna; $CogTaxF =~ s/\.fn?a$/\.LCA/;
+		my $CogTaxF = $ifna; $CogTaxF =~ s/\.fna$/\.LCA/;
 		# Without the LCA output a leftover .m8 is from an interrupted (possibly
 		# partial) job; it must not block the retry of this COG.
 		unlink $m8file if (-e $m8file && ($redo || !-e $CogTaxF));
 		unless (-e $CogTaxF){
 			#print "XX\n";
 			$cmd .= "\n\n#At $COG\n";
-			$cmd .= lambdaBl($ifna,"$SpecID/$COG${xtrLab}.fna",$m8file,$cores,!$subm)."\n" unless (-e $CogTaxF || -e $m8file); #.rep
-			$cmd .= "$LCAbin  -i $m8file -r $taxPerGene -o $CogTaxF -t $cores -LCAfrac 0.8  -cover 0.9 -minAlignLen 70 -id $FMGcutoffs{$COG},90,80,60,50,30,0;\n" unless (-e $CogTaxF);
-			$cmd .= "rm -f $MGdir/$COG.fa $m8file\n";
+			$cmd .= marker_lca_search_cmd($ifna,"$SpecID/$COG${xtrLab}.fna",$m8file,$cores)."\n" unless (-e $m8file);
+			$cmd .= "$LCAbin -i $m8file -r $taxPerGene -o $CogTaxF -t $cores $MARKER_LCA_FLAGS -id " . marker_lca_id($COG, $FMGcutoffs{$COG}, $LCAcutoffs) . ";\n";
+			$cmd .= "rm -f $m8file\n";
 			$collectJobs++;
 		}
 		$COGcnt++;

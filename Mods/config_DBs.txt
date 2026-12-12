@@ -55,6 +55,8 @@ GTDB_GTDB	[DBDir]//MarkerG/GTDB_r226_MGTK/gtdb_r226_lineageGTDB.tab	#Updated by 
 GTDB_lnks	[DBDir]//MarkerG/GTDB_r226_MGTK/gtdb_r226_clustering.tab	#Updated by get_gtdb.pl
 #GTDB_cutoff	[DBDir]/MarkerG/GTDB_r207v2_MF/markerGenes/cutoffs.txt
 GTDB_cutoff	[MFLRDir]/data/GTDBcutoffs.txt
+#per-marker identity cutoffs (species..domain) of the marker-gene LCA (secScripts/GC/MG_LCA.pl)
+GTDB_LCAcutoff	[MFLRDir]/data/GTDB_LCAcutoffs.txt
 
 
 

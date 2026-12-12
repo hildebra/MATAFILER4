@@ -35,6 +35,8 @@ our @EXPORT_OK = qw(
 	hmm_header_identity read_pfam_clans
 	$GTDB_MARKER_EXTRACTOR_VERSION $GTDB_MARKER_TABLE $GTDB_MARKER_STONE
 	$FMG_TABLE $FMG_STONE %GTDB_COMPETITION_FILES
+	read_marker_lca_cutoffs marker_lca_id $MARKER_LCA_FLAGS @MARKER_LCA_RANKS
+	marker_lca_search_cmd $MARKER_LCA_SEARCH
 );
 
 # Raise when the extractor's output changes: every table is then extracted again.
@@ -365,6 +367,80 @@ sub fmg_write_stone {
 	my $rows = 0;
 	if (open my $fh, '<', $table) { while (<$fh>) { $rows++ if /\S/ } close $fh }
 	return write_marker_stone(File::Spec->catfile($dir, $FMG_STONE), rows => $rows, %values);
+}
+
+# Taxonomy of catalogue marker genes (secScripts/GC/MG_LCA.pl): bin/LCA's flags and its
+# identity cutoffs (-id, species down to domain) per marker. The GTDB markers take their row
+# of data/GTDB_LCAcutoffs.txt (config key GTDB_LCAcutoff): per-marker species, genus, family and
+# order cutoffs, class 50, phylum 30. A per-marker cutoff lies 0.01 above the 95th percentile of
+# the identity of a gene's best hit outside its taxon at that rank, with the taxon held out (the
+# order cutoff at least 60). A marker without a row (the FMG set) takes its species cutoff and the
+# default cutoffs of the higher ranks. Flags and cutoffs come from a hold-out of GTDB r226
+# (doc/changelog.md, geneCat 0.75; docs/audits/2026-12-12/marker_lca_holdout.md).
+our $MARKER_LCA_FLAGS = '-LCAfrac 0.9 -cover 0.8 -minAlignLen 70';
+our @MARKER_LCA_RANKS = qw(species genus family order class phylum domain);
+our @MARKER_LCA_HIGHER_IDS = (88, 78, 60, 50, 30, 0);   # genus .. domain
+
+# The search before bin/LCA: vsearch global alignments of the catalogue genes against the
+# marker's reference genes (one per genome). vsearch aligns the references that share the most
+# k-mers with a gene until 300 reach 60% identity over at least 80% of the gene (or 300 fail)
+# and keeps the 30 most identical. The cutoffs were calibrated on hits of at least 60%; with 50%,
+# genes of a genus missing from GTDB got twice as many wrong phylum calls on TIGR00064 (2.4 vs
+# 1.2%), at the same speed. The coverage rule is bin/LCA's -cover 0.8: without it, short
+# reference fragments of high identity could take the 30 places and LCA would drop them all.
+# It replaced lambda3 (--num-matches 30), whose local hits often covered too little of a gene
+# and which missed the closest references of genes from a new genus or family (hold-out of
+# GTDB r226, doc/changelog.md, MG_LCA 0.12). The 11 columns are those bin/LCA reads; its -cover
+# needs the aligned stretch of the gene, qilo-qihi (qlo-qhi of a global alignment always span
+# the whole gene, also against a fragment).
+our $MARKER_LCA_SEARCH = '--id 0.6 --query_cov 0.8 --strand plus --maxaccepts 300 --maxrejects 300 --maxhits 30';
+our $MARKER_LCA_FIELDS = 'query+target+id+alnlen+mism+opens+qilo+qihi+tilo+tihi+ql';
+
+# Shell command (for a job script) that searches $query against the reference FASTA $db and
+# writes the hits to $out, only when vsearch succeeded.
+sub marker_lca_search_cmd {
+	my ($query, $db, $out, $threads) = @_;
+	my $vsearch = getProgPaths('vsearch');
+	$threads = 1 unless $threads && $threads > 0;
+	return "$vsearch --usearch_global $query --db $db $MARKER_LCA_SEARCH --threads $threads --no_progress "
+		. "--userout $out.tmp --userfields $MARKER_LCA_FIELDS && mv $out.tmp $out";
+}
+
+# marker => [species .. domain cutoffs] from a table with a header line
+# "marker species genus family order class phylum domain" (further columns are notes).
+sub read_marker_lca_cutoffs {
+	my ($file) = @_;
+	open my $fh, '<', $file or die "Cannot read marker LCA cutoffs $file: $!\n";
+	my %cut;
+	my $head = <$fh> // '';
+	$head =~ s/^#//;
+	die "$file: header must start with marker and the ranks @MARKER_LCA_RANKS\n"
+		unless index($head, join("\t", 'marker', @MARKER_LCA_RANKS)) == 0;
+	while (my $l = <$fh>) {
+		$l =~ s/\r?\n$//;
+		next unless $l =~ /\S/;
+		my ($m, @v) = split /\t/, $l;
+		@v = @v[0 .. $#MARKER_LCA_RANKS];
+		for my $i (0 .. $#v) {
+			die "$file: $m: $MARKER_LCA_RANKS[$i] cutoff is not a number 0-100\n"
+				unless defined $v[$i] && $v[$i] =~ /^\d+(\.\d+)?$/ && $v[$i] <= 100;
+			die "$file: $m: $MARKER_LCA_RANKS[$i] cutoff is above the $MARKER_LCA_RANKS[$i-1] cutoff\n"
+				if $i && $v[$i] > $v[$i - 1];
+		}
+		die "$file: $m is listed twice\n" if $cut{$m};
+		$cut{$m} = \@v;
+	}
+	close $fh;
+	return \%cut;
+}
+
+# bin/LCA's -id value for a marker: its row of the cutoff table, else its species cutoff
+# followed by the default higher-rank cutoffs.
+sub marker_lca_id {
+	my ($marker, $species_cut, $table) = @_;
+	return join(',', @{$table->{$marker}}) if $table && $table->{$marker};
+	die "No species cutoff for marker $marker\n" unless defined $species_cut && length $species_cut;
+	return join(',', $species_cut, @MARKER_LCA_HIGHER_IDS);
 }
 
 1;
